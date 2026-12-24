@@ -122,8 +122,6 @@ targets:
         product: CellUseTunnel
       - target: SkydiveActivity
         embed: true
-      - target: GlideTunnel
-        embed: true
       - package: WebRTC
       - package: DeviceHubKit
         product: DeviceHubMedia
@@ -139,7 +137,6 @@ targets:
         product: DeviceHubTransport
     settings:
       base:
-        CODE_SIGN_ENTITLEMENTS: Templates/EmbeddedTunnel/Host.entitlements
         SWIFT_OBJC_BRIDGING_HEADER: Examples/CellUseDemo/SkydiveBridge.h
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
         INFOPLIST_FILE: Config/Info.plist
