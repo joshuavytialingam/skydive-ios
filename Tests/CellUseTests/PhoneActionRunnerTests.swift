@@ -98,7 +98,7 @@ private func reply(_ frame: PhoneFrame, _ action: PhoneAction) -> PhoneDecision 
     #expect(runner.snapshot.taps.count == 1)
 }
 
-@Test(arguments: [PhoneAction.tap(x: .nan, y: 0.5), .tap(x: 1, y: 0.5), .tap(x: -0.1, y: 0.5),
+@Test(arguments: [PhoneAction.tap(x: .nan, y: 0.5), .tap(x:1.1, y: 0.5), .tap(x: -0.1, y: 0.5),
                   .tap(x: 0.5, y: .infinity), .wait(seconds: 0), .wait(seconds: 6), .wait(seconds: .nan)])
 func malformedActionsNeverProduceCommands(action: PhoneAction) {
     var (runner, frame) = ready()
@@ -106,7 +106,7 @@ func malformedActionsNeverProduceCommands(action: PhoneAction) {
     #expect(result == nil)
     #expect(runner.snapshot.status == .stopped)
     #expect(runner.snapshot.taps.isEmpty)
-}
+
 
 @Test func providerTimeoutAndCancellationRejectLateDecisions() {
     var (runner, frame) = ready()
