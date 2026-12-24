@@ -144,7 +144,7 @@ struct PhoneSetup: View {
         case .welcome, .starting:
             VStack(spacing:18) {
                 item("network","Local network","Tap Allow so MuseDive can find this iPhone.")
-                item("shield","LocalDevVPN ON","Turn LocalDevVPN ON before continuing and keep it on. MuseDive uses it for the local connection to this phone.")
+                item("shield","LocalDevVPN ON","Turn LocalDevVPN ON before continuing and keep it on — it must be the only active VPN (turn WireGuard/AltLoad tunnel off). Keep this iPhone unlocked.")
             }.card()
         case .pair, .pairing:
             if let code = model.pairingCode, stage == .pairing {
@@ -153,8 +153,8 @@ struct PhoneSetup: View {
                     .foregroundStyle(.blue).privacySensitive().card()
             }
             VStack(spacing:18) {
-                item("1.circle.fill","Open Settings","Go to Privacy & Security → Developer Mode.")
-                item("2.circle.fill","Tap Pair with MuseDive","If asked, enter your iPhone passcode first.")
+                item("1.circle.fill","Open Settings","Go to Privacy & Security → Developer Mode. If Developer Mode is off, turn it on and restart when iOS asks, then come back.")
+                item("2.circle.fill","Tap Pair with MuseDive","If asked, enter your iPhone passcode first. No “Pair with MuseDive” entry means LocalDevVPN is off or another VPN is active — fix that, then Restart pairing.")
                 item("3.circle.fill","Enter MuseDive’s six digits","Return to MuseDive after pairing. If you forget the code, switch back here to read it again.")
             }.card()
             if stage == .pairing && model.pairingCode != nil {
@@ -199,6 +199,9 @@ struct PhoneSetup: View {
         case .failed:
             if openSettings { Button("Open MuseDive settings") { UIApplication.shared.open(URL(string:UIApplication.openSettingsURLString)!) } }
             primary(retryPair ? "Pair again" : "Try again") { begin(forcePair:retryPair) }
+            // Escape hatch: a stale saved pairing makes Try again loop on
+            // the same dead device forever. Always offer a fresh pairing.
+            if !retryPair { Button("Pair again instead") { begin(forcePair:true) } }
         default: EmptyView()
         }
     }
@@ -245,7 +248,7 @@ struct PhoneSetup: View {
                 if Date().timeIntervalSince(start) > limit && !model.pairedNow {
                     await model.stop()
                     guard !Task.isCancelled else { return }
-                    fail("Pairing timed out. Turn on Wi-Fi and start again for a fresh code.",pair:true)
+                    fail("Pairing timed out. Check LocalDevVPN is ON (only VPN), Wi-Fi on, phone unlocked — then start again for a fresh code.",pair:true)
                     return
                 }
                 do { try await Task.sleep(for:.milliseconds(250)) } catch { return }
@@ -274,7 +277,7 @@ struct PhoneSetup: View {
         }
         if model.hasSession || model.connecting { await model.stop() }
         guard !Task.isCancelled else { return }
-        explain("MuseDive couldn’t reach this iPhone. Keep Wi-Fi on, unlock your phone and check Local Network in MuseDive’s settings.",settings:true)
+        explain("MuseDive couldn’t reach this iPhone. Keep LocalDevVPN ON (only VPN), Wi-Fi on, phone unlocked, and check Local Network in MuseDive’s settings. If it keeps failing, Pair again instead.",settings:true)
     }
 
     private func fail(_ text:String,settings:Bool = false,pair:Bool = false) {

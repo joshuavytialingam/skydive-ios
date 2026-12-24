@@ -43,6 +43,8 @@ final class OnDeviceAgentRun {
             configuration.maximumTaps = 12
             configuration.maximumInputs = 24
             configuration.runTimeout = 900
+            configuration.frameTimeout = 30
+            configuration.requiredFrames = 1
         }
         if extended { configuration.initialDelay = 60; configuration.runTimeout = 95 }
         self.demo = demo

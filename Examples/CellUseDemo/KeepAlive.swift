@@ -18,6 +18,7 @@ final class KeepAlive {
 
     private var player: AVAudioPlayer?
     private var wanted = false
+    var isActive: Bool { wanted && player?.isPlaying == true }
     private var interruptionObserver: NSObjectProtocol?
 
     private init() {}
@@ -104,7 +105,10 @@ final class KeepAlive {
         append(UInt16(16))          // bits per sample
         data.append(contentsOf: Array("data".utf8))
         append(dataBytes)
-        data.append(Data(count: Int(dataBytes)))
+        // Near-silent non-zero samples (amplitude 2/32768): truly silent
+        // buffers can be treated as not playing and suspended.
+        for _ in 0..<sampleRate { append(Int16(2)); }
+        _ = dataBytes
         return data
     }
 }

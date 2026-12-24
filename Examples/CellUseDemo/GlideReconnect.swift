@@ -55,7 +55,10 @@ enum GlideReconnectError: Error {
     }
 
     func waitForPhone(_ selected: DeviceSummary) async throws {
-        let deadline = ContinuousClock.now.advanced(by:.seconds(25))
+        // 60s, not 25: first connect after pairing also waits on discovery
+        // reachability + developer-services checks, which can exceed 25s
+        // and made a good pairing look broken.
+        let deadline = ContinuousClock.now.advanced(by:.seconds(60))
         var requested = false
         while ContinuousClock.now < deadline {
             try Task.checkCancellation()
