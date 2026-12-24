@@ -1,4 +1,5 @@
 import Foundation
+import UIKit
 import CellUse
 
 enum GlideCommand {
@@ -168,16 +169,44 @@ actor MuseAgent: PhoneAgent {
         self.update = update
     }
 
+    /// ~800px-wide JPEG at quality 0.6; falls back to original PNG bytes
+    /// (relay sniffs magic bytes) if decode/encode fails.
+    static func jpegScreenshot(_ png: Data) -> (data: Data, width: Int, height: Int) {
+        guard let image = UIImage(data: png), image.size.width > 0 else {
+            return (png, 0, 0)
+        }
+        let targetWidth: CGFloat = 800
+        let scale = min(1, targetWidth / image.size.width)
+        let size = CGSize(width: (image.size.width * scale).rounded(),
+                          height: (image.size.height * scale).rounded())
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = 1
+        format.opaque = true
+        let resized = UIGraphicsImageRenderer(size: size, format: format).image { _ in
+            image.draw(in: CGRect(origin: .zero, size: size))
+        }
+        guard let jpeg = resized.jpegData(compressionQuality: 0.6) else {
+            return (png, Int(image.size.width), Int(image.size.height))
+        }
+        return (jpeg, Int(size.width), Int(size.height))
+    }
+
     func nextAction(for observation: PhoneObservation) async throws -> PhoneDecision {
         guard observation.acceptedInputCount < Self.maxActions else {
             await update("Action cap reached. Check the result.")
             return PhoneDecision(observation: observation, action: .finish)
         }
         await update("Asking Muse… (can take up to a minute)")
+        // Downscale to ~800px-wide JPEG q0.6: full-res PNG (2-5MB, +33%
+        // base64) stalls on free tunnels. Coordinates are normalized, so
+        // resolution loss does not affect tap mapping.
+        let shot = Self.jpegScreenshot(observation.screenshotPNG)
         let body: [String: Any] = [
             "observation_id": observation.frame.id.uuidString,
             "goal": goal,
-            "screenshot_png_b64": observation.screenshotPNG.base64EncodedString(),
+            "screenshot_jpeg_b64": shot.data.base64EncodedString(),
+            "screenshot_width": shot.width,
+            "screenshot_height": shot.height,
             "history": history,
             "image_width": observation.frame.width,
             "image_height": observation.frame.height,
