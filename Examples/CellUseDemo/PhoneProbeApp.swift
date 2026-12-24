@@ -9,6 +9,6 @@ struct PhoneProbeApp: App {
         ContinuedWork.shared.prepareConfiguration()
     }
     var body: some Scene {
-        WindowGroup { GlideHome() }
+        WindowGroup { MuseDiveHome() }
     }
 }

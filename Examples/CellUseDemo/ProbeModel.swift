@@ -176,7 +176,7 @@ final class ProbeModel {
             provider = "Local"
         } else { return }
         armRuntime(session: session, agent: agent, provider: provider, demo: "Glide")
-        message = "Switch to your target app now. Return to Skydive to cancel."
+        message = "Switch to your target app now. Return to MuseDive to cancel."
         glideStatus = ""
     }
     private func setGlideStatus(_ text: String) { glideStatus = text }
@@ -340,7 +340,7 @@ final class ProbeModel {
             let native = RoutedNativeClient.wrap(try NativeSessionClient.deviceHubLive(probeScreenshots: true),
                 route: route, diagnostics: routeRecorder)
             let configuration = try DeviceHubTransportConfiguration(
-                controllerDisplayName: "Skydive", controllerModel: "Mac17,7",
+                controllerDisplayName: "MuseDive", controllerModel: "Mac17,7",
                 remoteTargetPolicy: .authenticatedDevices)
             let persistence = PairingPersistenceClient.live(
                 descriptor: .pairingVault(service: "\(Bundle.main.bundleIdentifier ?? "PhoneProbe").pairing"))
@@ -406,7 +406,7 @@ final class ProbeModel {
         advertising = false
         pairing = true
         evidence.stage(.pairing, generation: evidence.generation)
-        message = "Open this iPhone’s Settings → Privacy & Security → Developer Mode and select Skydive."
+        message = "Open this iPhone’s Settings → Privacy & Security → Developer Mode and select MuseDive."
         let generation = evidence.generation
         pairingTask = Task { [weak self] in
             guard let self else { return }
@@ -966,7 +966,7 @@ final class ProbeModel {
     private func showPairingNotification(_ code: String) async {
         guard notificationsAvailable else { return }
         let content = UNMutableNotificationContent()
-        content.title = "Skydive pairing code"
+        content.title = "MuseDive pairing code"
         content.body = code
         let request = UNNotificationRequest(identifier: "phone-probe-pairing", content: content, trigger: nil)
         try? await UNUserNotificationCenter.current().add(request)

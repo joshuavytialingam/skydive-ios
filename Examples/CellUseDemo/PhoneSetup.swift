@@ -30,8 +30,8 @@ struct PhoneSetup: View {
     private var busy: Bool { [.starting,.pairing,.finding].contains(stage) }
     private var title: String {
         switch stage {
-        case .welcome: returning ? "Reconnect your iPhone" : "Give Skydive control"
-        case .starting: "Setting up Skydive"
+        case .welcome: returning ? "Reconnect your iPhone" : "Give MuseDive control"
+        case .starting: "Setting up MuseDive"
         case .pair: "Pair this iPhone"
         case .pairing: model.pairingCode != nil ? "Your pairing code" : "Preparing your code"
         case .choose: "Which iPhone is this?"
@@ -42,14 +42,14 @@ struct PhoneSetup: View {
     }
     private var detail: String {
         switch stage {
-        case .welcome: return returning ? "Skydive will use your saved pairing. Keep your iPhone unlocked and Wi-Fi on." : "Skydive needs a local connection to see your screen and tap for you. You choose when to share with OpenAI."
+        case .welcome: return returning ? "MuseDive will use your saved pairing. Keep your iPhone unlocked and Wi-Fi on." : "MuseDive needs a local connection to see your screen and tap for you. You choose when to send screenshots to Muse."
         case .starting: return "Allow the requests from iOS. You may need to enter your iPhone passcode."
         case .pair: return "You’ll make a quick visit to Settings. Read the steps first so you know where to go."
         case .pairing:
             return model.pairingCode == nil ? "Stay here until your six-digit code appears." : "Remember these digits before you switch to Settings. Only enter them on this iPhone."
         case .choose: return "Choose only the iPhone you’re holding."
-        case .finding: return "Keep Wi-Fi on and hold your phone upright. Skydive is checking the screen and touch controls."
-        case .ready: return "Your iPhone is connected. Screen sharing with OpenAI starts only when you start a live session."
+        case .finding: return "Keep Wi-Fi on and hold your phone upright. MuseDive is checking the screen and touch controls."
+        case .ready: return "Your iPhone is connected. Screenshots go to Muse only when you start a Muse task."
         case .failed: return issue
         }
     }
@@ -143,8 +143,8 @@ struct PhoneSetup: View {
         switch stage {
         case .welcome, .starting:
             VStack(spacing:18) {
-                item("network","Local network","Tap Allow so Skydive can find this iPhone.")
-                item("shield","VPN configuration","Tap Allow to connect Skydive to this phone. This can replace another active VPN. Your regular internet traffic stays outside Skydive.")
+                item("network","Local network","Tap Allow so MuseDive can find this iPhone.")
+                item("shield","VPN configuration","Tap Allow to connect MuseDive to this phone. This can replace another active VPN. Your regular internet traffic stays outside MuseDive.")
             }.card()
         case .pair, .pairing:
             if let code = model.pairingCode, stage == .pairing {
@@ -154,8 +154,8 @@ struct PhoneSetup: View {
             }
             VStack(spacing:18) {
                 item("1.circle.fill","Open Settings","Go to Privacy & Security → Developer Mode.")
-                item("2.circle.fill","Tap Pair with Skydive","If asked, enter your iPhone passcode first.")
-                item("3.circle.fill","Enter Skydive’s six digits","Return to Skydive after pairing. If you forget the code, switch back here to read it again.")
+                item("2.circle.fill","Tap Pair with MuseDive","If asked, enter your iPhone passcode first.")
+                item("3.circle.fill","Enter MuseDive’s six digits","Return to MuseDive after pairing. If you forget the code, switch back here to read it again.")
             }.card()
             if stage == .pairing && model.pairingCode != nil {
                 Button("Restart pairing") {
@@ -174,8 +174,8 @@ struct PhoneSetup: View {
             }
         case .ready:
             VStack(spacing:16) {
-                item("checkmark.circle.fill","Screen connected","Skydive can see this iPhone locally.")
-                item("hand.tap.fill","Touch controls ready","Return to Skydive during a live session to stop it.")
+                item("checkmark.circle.fill","Screen connected","MuseDive can see this iPhone locally.")
+                item("hand.tap.fill","Touch controls ready","Return to MuseDive during a live session to stop it.")
             }.card()
         default: EmptyView()
         }
@@ -197,7 +197,7 @@ struct PhoneSetup: View {
         case .pair: primary("Start pairing") { pair() }
         case .ready: primary("Done") { dismiss() }
         case .failed:
-            if openSettings { Button("Open Skydive settings") { UIApplication.shared.open(URL(string:UIApplication.openSettingsURLString)!) } }
+            if openSettings { Button("Open MuseDive settings") { UIApplication.shared.open(URL(string:UIApplication.openSettingsURLString)!) } }
             primary(retryPair ? "Pair again" : "Try again") { begin(forcePair:retryPair) }
         default: EmptyView()
         }
@@ -224,15 +224,15 @@ struct PhoneSetup: View {
         work = Task {
             if model.hasSession || model.agentRun != nil || model.initialized { await model.stop() }
             guard !Task.isCancelled else { return }
-            do { try await model.localConnection.connect(displayName:"Skydive") }
+            do { try await model.localConnection.connect(displayName:"MuseDive") }
             catch {
-                if !Task.isCancelled { fail("Allow Skydive to add a VPN configuration. If another VPN is active, pause it first.") }
+                if !Task.isCancelled { fail("Allow MuseDive to add a VPN configuration. If another VPN is active, pause it first.") }
                 return
             }
             guard !Task.isCancelled else { return }
             await model.prepare()
             guard !Task.isCancelled else { return }
-            guard model.initialized else { fail("Turn on Wi-Fi and allow Local Network in Skydive’s settings.",settings:true); return }
+            guard model.initialized else { fail("Turn on Wi-Fi and allow Local Network in MuseDive’s settings.",settings:true); return }
             model.startDiscovery()
             if forcePair || model.devices.isEmpty { stage = .pair }
             else if model.devices.count == 1 { await find(model.devices[0]) }
@@ -258,7 +258,7 @@ struct PhoneSetup: View {
             }
             guard !Task.isCancelled else { return }
             guard model.pairedNow, let selected = model.justPairedDevice else {
-                explain("Pairing didn’t finish. Start again, select Skydive in Developer Mode and enter the new code promptly.",pair:true)
+                explain("Pairing didn’t finish. Start again, select MuseDive in Developer Mode and enter the new code promptly.",pair:true)
                 return
             }
             await find(selected)
@@ -280,7 +280,7 @@ struct PhoneSetup: View {
         }
         if model.hasSession || model.connecting { await model.stop() }
         guard !Task.isCancelled else { return }
-        explain("Skydive couldn’t reach this iPhone. Keep Wi-Fi on, unlock your phone and check Local Network in Skydive’s settings.",settings:true)
+        explain("MuseDive couldn’t reach this iPhone. Keep Wi-Fi on, unlock your phone and check Local Network in MuseDive’s settings.",settings:true)
     }
 
     private func fail(_ text:String,settings:Bool = false,pair:Bool = false) {
@@ -289,14 +289,14 @@ struct PhoneSetup: View {
 
     private func explain(_ fallback:String,settings:Bool = false,pair:Bool = false) {
         switch model.lastFailure {
-        case .localNetworkDenied: fail("Turn on Local Network for Skydive, then come back and try again.",settings:true)
+        case .localNetworkDenied: fail("Turn on Local Network for MuseDive, then come back and try again.",settings:true)
         case .developerModeDisabled: fail("Open Settings → Privacy & Security → Developer Mode. Turn it on and follow the restart instructions.")
         case .deviceLocked: fail("Unlock this iPhone and try again.")
         case .deviceBusy: fail("End any other phone control session, then try again.")
         case .developerImageUnavailable,.developerImageIncompatible:
             fail("Reconnect your iPhone to Xcode on your Mac once to prepare it for control, then try again.")
         case .needsPairing,.pairingTimedOut,.pairingRejected,.incorrectPairingCode,.corruptPairingRecord,.peerAuthenticationFailed:
-            fail("Start pairing again. Select Skydive in Developer Mode and enter the latest code.",pair:true)
+            fail("Start pairing again. Select MuseDive in Developer Mode and enter the latest code.",pair:true)
         case .decoderFailed,.mediaStalled: fail("Hold this iPhone upright, unlock it and try again.")
         default: fail(fallback,settings:settings,pair:pair)
         }

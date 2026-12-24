@@ -49,11 +49,11 @@ struct MicrophoneCheck: View {
         defer { running = false }
         peak = 0
         guard await AVAudioApplication.requestRecordPermission() else {
-            result = "Allow microphone access for Skydive in Settings."; return
+            result = "Allow microphone access for MuseDive in Settings."; return
         }
         guard !Task.isCancelled, phase == .active else { return }
         muted = AVAudioApplication.shared.isInputMuted
-        guard !muted else { result = "Skydive’s microphone is muted."; return }
+        guard !muted else { result = "MuseDive’s microphone is muted."; return }
         let engine = AVAudioEngine()
         let session = AVAudioSession.sharedInstance()
         defer {

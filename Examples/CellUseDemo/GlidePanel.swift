@@ -30,10 +30,9 @@ enum RelayTokenVault {
 
 struct GlidePanel: View {
     let model: ProbeModel
-    enum Mode: String, CaseIterable { case local = "Local", muse = "Muse", openAI = "OpenAI Vision" }
+    enum Mode: String, CaseIterable { case muse = "Muse", local = "Local" }
     @State private var mode: Mode = .muse
     @State private var command = "Scroll down"
-    @State private var key = ""
     @AppStorage("muse.relayURL") private var relayURLText = ""
     @State private var relayToken = RelayTokenVault.read()
     @State private var confirm = false
@@ -55,18 +54,13 @@ struct GlidePanel: View {
                     .autocorrectionDisabled().textInputAutocapitalization(.never)
                     .textFieldStyle(.roundedBorder).privacySensitive().focused($editing)
                 Text("Up to 12 actions. Each step sends your command and a full screenshot to your Muse relay. Decisions can take up to a minute. No ChatGPT account needed. Use only non-sensitive screens; Muse will not send, buy, delete or enter passwords. Taps can miss.")
-            } else if mode == .openAI {
-                SecureField("OpenAI API key", text: $key)
-                    .autocorrectionDisabled().textInputAutocapitalization(.never)
-                    .textFieldStyle(.roundedBorder).privacySensitive().focused($editing)
-                Text("Up to 3 actions. Each step sends your command and a full screenshot to OpenAI. API charges apply. Use only non-sensitive test screens. Taps can miss.")
             } else {
                 HStack {
                     ForEach(["Scroll down", "Tap General", "Type Hello"], id: \.self) { sample in
                         Button(sample) { command = sample }.buttonStyle(.bordered).controlSize(.small)
                     }
                 }
-                Text("Dictate Scroll up or down, Tap followed by a unique visible label, or Type followed by text. Type accepts up to 32 printable ASCII characters. Skydive keeps screen images on this phone in Local mode.")
+                Text("Dictate Scroll up or down, Tap followed by a unique visible label, or Type followed by text. Type accepts up to 32 printable ASCII characters. MuseDive keeps screen images on this phone in Local mode.")
             }
             Text("Prepare the target app first. After starting, switch to it within 4 seconds. Return here to stop.")
                 .font(.callout.bold())
@@ -82,13 +76,13 @@ struct GlidePanel: View {
                 } label: {
                     Label("Start task", systemImage: "play.fill").frame(maxWidth: .infinity)
                 }.buttonStyle(.borderedProminent).controlSize(.large)
-                .disabled(!model.canArmControlDemo || command.isEmpty || (mode == .openAI && key.isEmpty) || (mode == .muse && (URL(string: relayURLText.trimmingCharacters(in: .whitespaces))?.scheme != "https" || relayToken.isEmpty)) || (mode == .local && GlideCommand.local(command) == nil && LabelAgent.label(command) == nil))
+                .disabled(!model.canArmControlDemo || command.isEmpty || (mode == .muse && (URL(string: relayURLText.trimmingCharacters(in: .whitespaces))?.scheme != "https" || relayToken.isEmpty)) || (mode == .local && GlideCommand.local(command) == nil && LabelAgent.label(command) == nil))
                 if !model.canArmControlDemo { Text("Return to phone setup to connect.").foregroundStyle(.secondary) }
             }
         }
         .font(.subheadline)
         .padding().background(.indigo.opacity(0.07), in: RoundedRectangle(cornerRadius: 22))
-        .confirmationDialog(mode == .muse ? "Send screenshots to Muse and allow up to 12 actions?" : mode == .openAI ? "Send screenshots to OpenAI and allow up to 3 actions?" : "Allow one action in the next app?", isPresented: $confirm, titleVisibility: .visible) {
+        .confirmationDialog(mode == .muse ? "Send screenshots to Muse and allow up to 12 actions?" : "Allow one action in the next app?", isPresented: $confirm, titleVisibility: .visible) {
             Button("Start and switch apps") {
                 switch mode {
                 case .muse:
@@ -96,9 +90,6 @@ struct GlidePanel: View {
                     model.armGlide(goal: command, key: nil,
                                    relayURL: URL(string: relayURLText.trimmingCharacters(in: .whitespaces)),
                                    relayToken: relayToken.trimmingCharacters(in: .whitespacesAndNewlines))
-                case .openAI:
-                    model.armGlide(goal: command, key: key.trimmingCharacters(in: .whitespacesAndNewlines))
-                    key = ""
                 case .local:
                     model.armGlide(goal: command, key: nil)
                 }
