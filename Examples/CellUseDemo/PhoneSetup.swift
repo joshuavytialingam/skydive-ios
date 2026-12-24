@@ -78,7 +78,7 @@ struct PhoneSetup: View {
                     .background(LinearGradient(colors:[.cyan,.blue,.indigo],startPoint:.topLeading,endPoint:.bottomTrailing),in:Circle())
                     .shadow(color:.blue.opacity(0.2),radius:14,y:7).accessibilityHidden(true)
                 VStack(spacing:10) {
-                    Text(title).font(.title.bold()).tracking(-0.6).accessibilityAddTraits(.isHeader)
+                    Text(title).font(.title.bold()).foregroundStyle(.primary).tracking(-0.6).accessibilityAddTraits(.isHeader)
                     Text(detail).foregroundStyle(.secondary).fixedSize(horizontal:false,vertical:true)
                 }.multilineTextAlignment(.center)
                 if busy && !(stage == .pairing && model.pairingCode != nil) { ProgressView().accessibilityLabel(title) }
@@ -116,6 +116,7 @@ struct PhoneSetup: View {
                 }
             }
         }
+        .preferredColorScheme(.light)
         .interactiveDismissDisabled(busy)
         .onAppear {
             if model.phoneReady { stage = .ready }
@@ -185,7 +186,7 @@ struct PhoneSetup: View {
         HStack(alignment:.top,spacing:12) {
             Image(systemName:icon).font(.title3).foregroundStyle(.blue).frame(width:26)
             VStack(alignment:.leading,spacing:4) {
-                Text(name).font(.headline)
+                Text(name).font(.headline).foregroundStyle(.primary)
                 Text(body).font(.subheadline).foregroundStyle(.secondary).fixedSize(horizontal:false,vertical:true)
             }
         }.frame(maxWidth:.infinity,alignment:.leading)

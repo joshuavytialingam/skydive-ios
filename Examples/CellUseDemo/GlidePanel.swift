@@ -81,6 +81,8 @@ struct GlidePanel: View {
             }
         }
         .font(.subheadline)
+        .foregroundStyle(.primary)
+        .preferredColorScheme(.light)
         .padding().background(.indigo.opacity(0.07), in: RoundedRectangle(cornerRadius: 22))
         .confirmationDialog(mode == .muse ? "Send screenshots to Muse and allow up to 12 actions?" : "Allow one action in the next app?", isPresented: $confirm, titleVisibility: .visible) {
             Button("Start and switch apps") {

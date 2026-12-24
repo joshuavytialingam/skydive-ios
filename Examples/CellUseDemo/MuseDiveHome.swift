@@ -10,7 +10,7 @@ struct MuseDiveHome: View {
         NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: 16) {
-                    Text("MuseDive").font(.largeTitle.bold())
+                    Text("MuseDive").font(.largeTitle.bold()).foregroundStyle(.primary)
                     Text("Muse sees your screen and taps for you.")
                         .foregroundStyle(.secondary)
                     Button {
@@ -36,5 +36,8 @@ struct MuseDiveHome: View {
                 model.sceneChanged(isBackground: phase == .background)
             }
         }
+        // Design is light (hard-coded light gradients/cards in PhoneSetup);
+        // without this, dark mode renders adaptive text white-on-white.
+        .preferredColorScheme(.light)
     }
 }
