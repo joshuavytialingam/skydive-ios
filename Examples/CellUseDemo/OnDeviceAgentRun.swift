@@ -32,10 +32,17 @@ final class OnDeviceAgentRun {
          extended: Bool = false, demo: String = "calculator", onEnded: @escaping () -> Void) {
         var configuration = PhoneActionRunner.Configuration()
         if demo == "Glide" {
+            // Muse relay decisions take ~20-70s (hook wake + agent turn),
+            // far slower than upstream's OpenAI call. Raised accordingly;
+            // iOS background suspension during the wait is the open risk
+            // to verify on device.
             configuration.initialDelay = 4
-            configuration.decisionTimeout = 10
-            configuration.maximumDecisionFrameAge = 10
-            configuration.maximumDecisions = 4
+            configuration.decisionTimeout = 150
+            configuration.maximumDecisionFrameAge = 150
+            configuration.maximumDecisions = 12
+            configuration.maximumTaps = 12
+            configuration.maximumInputs = 24
+            configuration.runTimeout = 900
         }
         if extended { configuration.initialDelay = 60; configuration.runTimeout = 95 }
         self.demo = demo

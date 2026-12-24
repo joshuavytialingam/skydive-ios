@@ -32,12 +32,26 @@ actor GlideAgent: PhoneAgent {
         let action: String
         let x, y: Double?
         let text: String?
+        // Muse relay extensions (optional; OpenAI replies omit them).
+        let from_x, from_y, to_x, to_y, duration, seconds: Double?
+        let note: String?
         func validated() throws -> PhoneAction {
             let result: PhoneAction
             switch action {
             case "tap":
                 guard let x, let y, (0.02...0.98).contains(x), (0.06...0.94).contains(y) else { throw Failure.invalid }
                 result = .tap(x: x, y: y)
+            case "swipe":
+                guard let from_x, let from_y, let to_x, let to_y,
+                      [from_x, from_y, to_x, to_y].allSatisfy({ (0.0..<1.0).contains($0) })
+                else { throw Failure.invalid }
+                result = .swipe(fromX: from_x, fromY: from_y, toX: to_x, toY: to_y,
+                                duration: duration ?? 0.5)
+            case "wait":
+                // inputValidationError reports wait as notInput, so return early.
+                let s = seconds ?? 1
+                guard (0.1...5).contains(s) else { throw Failure.invalid }
+                return .wait(seconds: s)
             case "type": result = .typeText(text ?? "")
             case "scroll_down": return GlideCommand.local("scroll down")!
             case "scroll_up": return GlideCommand.local("scroll up")!
@@ -128,5 +142,74 @@ struct LabelAgent: PhoneAgent {
             return PhoneDecision(observation: observation, action: .finish)
         }
         return PhoneDecision(observation: observation, action: .tap(x: box.midX, y: 1 - box.midY))
+    }
+}
+
+// MARK: - Muse relay agent (fork addition, Apache-2.0 upstream attribution kept)
+//
+// Same PhoneAgent contract as GlideAgent, but the screenshot goes to a
+// Muse relay (see muse-skydive DESIGN.md) instead of OpenAI. The relay
+// wakes Muse, who decides one action and returns it as JSON. No ChatGPT
+// account or subscription. Decisions are slow (~20-70s), so timeouts and
+// caps are raised in OnDeviceAgentRun for the Glide demo.
+actor MuseAgent: PhoneAgent {
+    let relayURL: URL
+    let token: String
+    let goal: String
+    let update: @Sendable (String) async -> Void
+    private var history = [String]()
+    static let maxActions = 12
+
+    init(relayURL: URL, token: String, goal: String,
+         update: @escaping @Sendable (String) async -> Void) {
+        self.relayURL = relayURL
+        self.token = token
+        self.goal = goal
+        self.update = update
+    }
+
+    func nextAction(for observation: PhoneObservation) async throws -> PhoneDecision {
+        guard observation.acceptedInputCount < Self.maxActions else {
+            await update("Action cap reached. Check the result.")
+            return PhoneDecision(observation: observation, action: .finish)
+        }
+        await update("Asking Muse… (can take up to a minute)")
+        let body: [String: Any] = [
+            "observation_id": observation.frame.id.uuidString,
+            "goal": goal,
+            "screenshot_png_b64": observation.screenshotPNG.base64EncodedString(),
+            "history": history,
+            "image_width": observation.frame.width,
+            "image_height": observation.frame.height,
+            "accepted_input_count": observation.acceptedInputCount,
+        ]
+        var request = URLRequest(url: relayURL.appendingPathComponent("observe"))
+        request.httpMethod = "POST"
+        request.timeoutInterval = 140
+        request.setValue("Bearer " + token, forHTTPHeaderField: "Authorization")
+        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        request.httpBody = try JSONSerialization.data(withJSONObject: body)
+        do {
+            let (data, response) = try await URLSession.shared.data(for: request)
+            try Task.checkCancellation()
+            guard let status = (response as? HTTPURLResponse)?.statusCode,
+                  status == 200 else {
+                await update("Muse relay error. Check relay URL and token.")
+                throw GlideAgent.Failure.http(
+                    (response as? HTTPURLResponse)?.statusCode ?? 0)
+            }
+            let reply = try JSONDecoder().decode(GlideAgent.Reply.self, from: data)
+            let action = try reply.validated()
+            history.append(String(data: data, encoding: .utf8) ?? reply.action)
+            await update(action == .finish
+                ? (reply.note ?? "Muse stopped. Check the result.")
+                : "Muse: " + action.kind)
+            return PhoneDecision(observation: observation, action: action)
+        } catch let error as GlideAgent.Failure {
+            throw error
+        } catch {
+            await update("Muse relay unreachable. Check the tunnel is running.")
+            throw error
+        }
     }
 }
