@@ -53,7 +53,7 @@ struct GlidePanel: View {
                 SecureField("Muse relay token", text: $relayToken)
                     .autocorrectionDisabled().textInputAutocapitalization(.never)
                     .textFieldStyle(.roundedBorder).privacySensitive().focused($editing)
-                Text("Up to 12 actions. Each step sends your command and a full screenshot to your Muse relay. Decisions can take up to a minute. No ChatGPT account needed. Use only non-sensitive screens; Muse will not send, buy, delete or enter passwords. Taps can miss.")
+                Text("Up to 12 actions. Each step sends your command and a full screenshot to your Muse relay. Decisions can take up to a minute.  Use only non-sensitive screens; Muse will not send, buy, delete or enter passwords. Taps can miss.")
             } else {
                 HStack {
                     ForEach(["Scroll down", "Tap General", "Type Hello"], id: \.self) { sample in

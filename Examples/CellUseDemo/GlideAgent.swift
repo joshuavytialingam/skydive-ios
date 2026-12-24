@@ -185,7 +185,7 @@ actor MuseAgent: PhoneAgent {
         ]
         var request = URLRequest(url: relayURL.appendingPathComponent("observe"))
         request.httpMethod = "POST"
-        request.timeoutInterval = 140
+        request.timeoutInterval = 145
         request.setValue("Bearer " + token, forHTTPHeaderField: "Authorization")
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
         request.httpBody = try JSONSerialization.data(withJSONObject: body)

@@ -144,7 +144,7 @@ struct PhoneSetup: View {
         case .welcome, .starting:
             VStack(spacing:18) {
                 item("network","Local network","Tap Allow so MuseDive can find this iPhone.")
-                item("shield","VPN configuration","Tap Allow to connect MuseDive to this phone. This can replace another active VPN. Your regular internet traffic stays outside MuseDive.")
+                item("shield","LocalDevVPN ON","Turn LocalDevVPN ON before continuing and keep it on. MuseDive uses it for the local connection to this phone.")
             }.card()
         case .pair, .pairing:
             if let code = model.pairingCode, stage == .pairing {
@@ -224,15 +224,9 @@ struct PhoneSetup: View {
         work = Task {
             if model.hasSession || model.agentRun != nil || model.initialized { await model.stop() }
             guard !Task.isCancelled else { return }
-            do { try await model.localConnection.connect(displayName:"MuseDive") }
-            catch {
-                if !Task.isCancelled { fail("Allow MuseDive to add a VPN configuration. If another VPN is active, pause it first.") }
-                return
-            }
-            guard !Task.isCancelled else { return }
             await model.prepare()
             guard !Task.isCancelled else { return }
-            guard model.initialized else { fail("Turn on Wi-Fi and allow Local Network in MuseDive’s settings.",settings:true); return }
+            guard model.initialized else { fail("Turn LocalDevVPN ON, turn on Wi-Fi and allow Local Network in MuseDive’s settings.",settings:true); return }
             model.startDiscovery()
             if forcePair || model.devices.isEmpty { stage = .pair }
             else if model.devices.count == 1 { await find(model.devices[0]) }
