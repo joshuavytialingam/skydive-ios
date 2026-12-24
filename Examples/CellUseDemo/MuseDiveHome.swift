@@ -5,12 +5,13 @@ import SwiftUI
 struct MuseDiveHome: View {
     @State private var model = ProbeModel()
     @State private var setup = false
+    @Environment(\.scenePhase) private var phase
     var body: some View {
         NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: 16) {
                     Text("MuseDive").font(.largeTitle.bold())
-                    Text("Muse sees your screen and taps for you. No ChatGPT account.")
+                    Text("Muse sees your screen and taps for you.")
                         .foregroundStyle(.secondary)
                     Button {
                         setup = true
@@ -27,6 +28,12 @@ struct MuseDiveHome: View {
             .navigationTitle("MuseDive").navigationBarTitleDisplayMode(.inline)
             .sheet(isPresented: $setup) {
                 NavigationStack { PhoneSetup(model: model) }
+            }
+            // Required: starts the armed agent run + background lease when
+            // the user switches to the target app (upstream GlideHome did
+            // this; without it Start task never runs).
+            .onChange(of: phase) { _, phase in
+                model.sceneChanged(isBackground: phase == .background)
             }
         }
     }
