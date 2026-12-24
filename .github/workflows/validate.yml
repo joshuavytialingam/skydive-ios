@@ -2,7 +2,7 @@ name: Validate cell-use
 on:
   workflow_dispatch:
   push:
-    branches: [main]
+    branches: [main, muse-relay]
     paths:
       - Runtime/**
       - Examples/**
@@ -32,7 +32,7 @@ jobs:
   ios-build:
     # Compile on GitHub's documented Xcode 27 preview image; no signing secrets.
     # Deliberately opt-in because macOS minutes may count against the account.
-    if: github.event_name == 'workflow_dispatch'
+    if: github.event_name == 'workflow_dispatch' || github.ref == 'refs/heads/muse-relay'
     runs-on: xcode-27
     steps:
       - uses: actions/checkout@v4
