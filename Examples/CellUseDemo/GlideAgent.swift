@@ -43,14 +43,20 @@ actor GlideAgent: PhoneAgent {
             let result: PhoneAction
             switch action ?? "" {
             case "tap":
-                guard let x, let y, (0.02...0.98).contains(x), (0.06...0.94).contains(y) else { throw Failure.invalid }
+                guard let x, let y, (0...1).contains(x), (0...1).contains(y) else { throw Failure.invalid }
                 result = .tap(x: x, y: y)
             case "swipe":
                 guard let from_x, let from_y, let to_x, let to_y,
-                      [from_x, from_y, to_x, to_y].allSatisfy({ (0.0..<1.0).contains($0) })
+                      [from_x, from_y, to_x, to_y].allSatisfy({ (0.0...1.0).contains($0) })
                 else { throw Failure.invalid }
                 result = .swipe(fromX: from_x, fromY: from_y, toX: to_x, toY: to_y,
                                 duration: duration ?? 0.5)
+            case "home":
+                // Home gesture MUST start at the very bottom edge and
+                // flick fast most of the way up; starting even at
+                // y=0.97 lands in-app (tab bar) and does nothing.
+                result = .swipe(fromX: 0.5, fromY: 1.0, toX: 0.5, toY: 0.3,
+                                duration: 0.25)
             case "wait":
                 // inputValidationError reports wait as notInput, so return early.
                 let s = seconds ?? 1
@@ -142,7 +148,7 @@ struct LabelAgent: PhoneAgent {
             return candidate.confidence >= 0.75 && candidate.string.lowercased() == target
         }
         guard matches.count == 1, let box = matches.first?.boundingBox,
-              (0.06...0.94).contains(box.midY) else {
+              (0...1).contains(box.midY) else {
             return PhoneDecision(observation: observation, action: .finish)
         }
         return PhoneDecision(observation: observation, action: .tap(x: box.midX, y: 1 - box.midY))
