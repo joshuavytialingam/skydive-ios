@@ -106,7 +106,7 @@ func malformedActionsNeverProduceCommands(action: PhoneAction) {
     #expect(result == nil)
     #expect(runner.snapshot.status == .stopped)
     #expect(runner.snapshot.taps.isEmpty)
-
+}
 
 @Test func providerTimeoutAndCancellationRejectLateDecisions() {
     var (runner, frame) = ready()
