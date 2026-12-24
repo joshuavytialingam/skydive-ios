@@ -292,7 +292,7 @@ struct PhoneSetup: View {
         case .deviceLocked: fail("Unlock this iPhone and try again.")
         case .deviceBusy: fail("End any other phone control session, then try again.")
         case .developerImageUnavailable,.developerImageIncompatible:
-            fail("Reconnect your iPhone to Xcode on your Mac once to prepare it for control, then try again.")
+            fail("Developer services aren’t prepared yet. No Mac needed: turn LocalDevVPN OFF, turn the AltLoad WireGuard tunnel ON, open AltLoad → Tools → Location (or JIT) once so it mounts Apple’s Developer Disk Image, stop location simulation, then turn WireGuard OFF, LocalDevVPN ON, and tap Try again here. StikDebug or Xcode mounting the DDI also works.")
         case .needsPairing,.pairingTimedOut,.pairingRejected,.incorrectPairingCode,.corruptPairingRecord,.peerAuthenticationFailed:
             fail("Start pairing again. Select MuseDive in Developer Mode and enter the latest code.",pair:true)
         case .decoderFailed,.mediaStalled: fail("Hold this iPhone upright, unlock it and try again.")

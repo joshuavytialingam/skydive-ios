@@ -30,15 +30,18 @@ actor GlideAgent: PhoneAgent {
     }
 
     struct Reply: Decodable {
-        let action: String
+        let action: String?
         let x, y: Double?
         let text: String?
         // Muse relay extensions (optional; OpenAI replies omit them).
         let from_x, from_y, to_x, to_y, duration, seconds: Double?
         let note: String?
+        // Plan batching (Muse relay only): one decision may carry up to
+        // 8 actions executed back-to-back without re-asking Muse.
+        let actions: [Reply]?
         func validated() throws -> PhoneAction {
             let result: PhoneAction
-            switch action {
+            switch action ?? "" {
             case "tap":
                 guard let x, let y, (0.02...0.98).contains(x), (0.06...0.94).contains(y) else { throw Failure.invalid }
                 result = .tap(x: x, y: y)
@@ -159,7 +162,12 @@ actor MuseAgent: PhoneAgent {
     let goal: String
     let update: @Sendable (String) async -> Void
     private var history = [String]()
-    static let maxActions = 12
+    /// Remaining steps of a plan from the last Muse decision. Drained
+    /// one per fresh frame with NO network round trip — this is what
+    /// makes multi-tap tasks fast (~1s/step instead of ~30s/step).
+    private var pendingPlan = [PhoneAction]()
+    static let maxActions = 20
+    static let maxPlanSteps = 8
 
     init(relayURL: URL, token: String, goal: String,
          update: @escaping @Sendable (String) async -> Void) {
@@ -175,7 +183,7 @@ actor MuseAgent: PhoneAgent {
         guard let image = UIImage(data: png), image.size.width > 0 else {
             return (png, 0, 0)
         }
-        let targetWidth: CGFloat = 800
+        let targetWidth: CGFloat = 720
         let scale = min(1, targetWidth / image.size.width)
         let size = CGSize(width: (image.size.width * scale).rounded(),
                           height: (image.size.height * scale).rounded())
@@ -185,7 +193,7 @@ actor MuseAgent: PhoneAgent {
         let resized = UIGraphicsImageRenderer(size: size, format: format).image { _ in
             image.draw(in: CGRect(origin: .zero, size: size))
         }
-        guard let jpeg = resized.jpegData(compressionQuality: 0.6) else {
+        guard let jpeg = resized.jpegData(compressionQuality: 0.5) else {
             return (png, Int(image.size.width), Int(image.size.height))
         }
         return (jpeg, Int(size.width), Int(size.height))
@@ -195,6 +203,12 @@ actor MuseAgent: PhoneAgent {
         guard observation.acceptedInputCount < Self.maxActions else {
             await update("Action cap reached. Check the result.")
             return PhoneDecision(observation: observation, action: .finish)
+        }
+        if !pendingPlan.isEmpty {
+            let action = pendingPlan.removeFirst()
+            history.append("planned-step:\(action.kind)")
+            await update("Muse plan: " + action.kind)
+            return PhoneDecision(observation: observation, action: action)
         }
         await update("Asking Muse… (can take up to a minute)")
         // Downscale to ~800px-wide JPEG q0.6: full-res PNG (2-5MB, +33%
@@ -211,6 +225,7 @@ actor MuseAgent: PhoneAgent {
             "image_width": observation.frame.width,
             "image_height": observation.frame.height,
             "accepted_input_count": observation.acceptedInputCount,
+            "supports_plan": true,
         ]
         var request = URLRequest(url: relayURL.appendingPathComponent("observe"))
         request.httpMethod = "POST"
@@ -228,8 +243,21 @@ actor MuseAgent: PhoneAgent {
                     (response as? HTTPURLResponse)?.statusCode ?? 0)
             }
             let reply = try JSONDecoder().decode(GlideAgent.Reply.self, from: data)
-            let action = try reply.validated()
-            history.append(String(data: data, encoding: .utf8) ?? reply.action)
+            let action: PhoneAction
+            if let plan = reply.actions, !plan.isEmpty {
+                guard plan.count <= Self.maxPlanSteps else {
+                    throw GlideAgent.Failure.invalid
+                }
+                let steps = try plan.map { try $0.validated() }
+                guard !steps.dropLast().contains(.finish) else {
+                    throw GlideAgent.Failure.invalid
+                }
+                action = steps[0]
+                pendingPlan = Array(steps.dropFirst())
+            } else {
+                action = try reply.validated()
+            }
+            history.append(String(data: data, encoding: .utf8) ?? (reply.action ?? "plan"))
             await update(action == .finish
                 ? (reply.note ?? "Muse stopped. Check the result.")
                 : "Muse: " + action.kind)
