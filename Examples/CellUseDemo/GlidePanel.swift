@@ -69,9 +69,6 @@ struct GlidePanel: View {
         (try? JSONDecoder().decode([String].self, from: Data(recentGoalsJSON.utf8))) ?? []
     }
     private let presets: [GoalPreset] = [
-        .init(title: "▶ Duolingo lesson",
-              goal: "Do one Duolingo lesson: answer each question correctly and tap Continue/Check until the lesson is complete.",
-              appURL: "duolingo://"),
         .init(title: "▶ Scroll down", goal: "Scroll down", appURL: nil),
         .init(title: "▶ Calculator 7+7",
               goal: "Tap 7, then tap +, then tap 7, then tap =", appURL: nil),
