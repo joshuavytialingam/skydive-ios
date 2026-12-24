@@ -90,7 +90,7 @@ struct ReplyHistory: View {
             .overlay {
                 if inbox.items.isEmpty && !inbox.storageError {
                     ContentUnavailableView("No replies yet",systemImage:"bubble.left.and.text.bubble.right",
-                        description:Text("Ask Skydive a question during a session. Your answers will appear here."))
+                        description:Text("Ask MuseDive a question during a session. Your answers will appear here."))
                 }
             }
             .navigationTitle("Replies")
@@ -142,7 +142,7 @@ struct ReplyPreferences: View {
         Section {
             Toggle("Hide reply previews",isOn:$hide)
         } footer: {
-            Text("Skydive requests an expanded Dynamic Island for replies. Hide previews to keep the text in Skydive. You can always read answers in your inbox.")
+            Text("MuseDive requests an expanded Dynamic Island for replies. Hide previews to keep the text in MuseDive. You can always read answers in your inbox.")
         }
     }
 }

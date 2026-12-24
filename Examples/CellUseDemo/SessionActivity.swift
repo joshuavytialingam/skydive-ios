@@ -19,18 +19,18 @@ import Foundation
     }
 
     static func alertTitle(for kind: SessionNote.Kind, hidden: Bool) -> String {
-        if hidden { return "Skydive replied" }
+        if hidden { return "MuseDive replied" }
         switch kind {
-        case .reply: return "Skydive"
-        case .done: return "Skydive · Done"
-        case .help: return "Skydive needs help"
-        case .progress: return "Skydive"
+        case .reply: return "MuseDive"
+        case .done: return "MuseDive · Done"
+        case .help: return "MuseDive needs help"
+        case .progress: return "MuseDive · Working"
         }
     }
 
     private static func alertConfiguration(for note: SessionNote, hidden: Bool) -> AlertConfiguration {
         let title = alertTitle(for: note.kind, hidden: hidden)
-        let body = hidden ? "Open Skydive to read the reply." : note.text
+        let body = hidden ? "Open MuseDive to read the reply." : note.text
         return AlertConfiguration(title: "\(title)", body: "\(body)", sound: .default)
     }
 
