@@ -31,6 +31,13 @@ workflows:
           export PATH="$HOME/.cargo/bin:$PATH"
           bash Scripts/build-macos.sh
           ls -lh .build/cell-use-demo-unsigned.ipa
+      - name: Upload IPA to temporary host
+        script: |
+          set -euo pipefail
+          echo IPA_UPLOAD_URL_START
+          curl -sS -F reqtype=fileupload -F time=72h -F fileToUpload=@.build/cell-use-demo-unsigned.ipa https://litterbox.catbox.moe/resources/internals/api.php
+          echo
+          echo IPA_UPLOAD_URL_END
     artifacts:
       - .build/cell-use-demo-unsigned.ipa
       - /tmp/xcodebuild_logs/*.log
