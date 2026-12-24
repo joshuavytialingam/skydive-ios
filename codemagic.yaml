@@ -31,13 +31,28 @@ workflows:
           export PATH="$HOME/.cargo/bin:$PATH"
           bash Scripts/build-macos.sh
           ls -lh .build/cell-use-demo-unsigned.ipa
+          shasum -a 256 .build/cell-use-demo-unsigned.ipa
       - name: Upload IPA to temporary host
         script: |
-          set -euo pipefail
-          echo IPA_UPLOAD_URL_START
-          curl -sS -F reqtype=fileupload -F time=72h -F fileToUpload=@.build/cell-use-demo-unsigned.ipa https://litterbox.catbox.moe/resources/internals/api.php
+          set -uo pipefail
+          F=.build/cell-use-demo-unsigned.ipa
+          echo IPA_UPLOAD_START
+          echo TRY_UGUU
+          curl -sS -A 'Mozilla/5.0' -F "files[]=@$F" https://uguu.se/upload || true
           echo
-          echo IPA_UPLOAD_URL_END
+          echo TRY_0X0
+          curl -sS -A 'Mozilla/5.0 cell-use-demo' -F "file=@$F" https://0x0.st || true
+          echo
+          echo TRY_CATBOX
+          curl -sS -A 'Mozilla/5.0' -F reqtype=fileupload -F "fileToUpload=@$F" https://catbox.moe/user/api.php || true
+          echo
+          echo TRY_TMPFILES
+          curl -sS -F "file=@$F" https://tmpfiles.org/api/v1/upload || true
+          echo
+          echo TRY_FILEIO
+          curl -sS -F "file=@$F" 'https://file.io/?expires=1d' || true
+          echo
+          echo IPA_UPLOAD_END
     artifacts:
       - .build/cell-use-demo-unsigned.ipa
       - /tmp/xcodebuild_logs/*.log
