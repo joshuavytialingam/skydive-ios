@@ -21,7 +21,7 @@ struct MuseDiveHome: View {
                             .frame(maxWidth: .infinity)
                     }.buttonStyle(.bordered).controlSize(.large)
                     GlidePanel(model: model)
-                    Text("Paste the Muse relay URL and token Muse gives you. They stay on this iPhone; screenshots go only to your Muse relay when you start a task.")
+                    Text("Relay URL + token are saved on this iPhone after first setup. Screenshots go only to your Muse relay when you start a task.")
                         .font(.footnote).foregroundStyle(.secondary)
                 }.padding()
             }
@@ -34,6 +34,32 @@ struct MuseDiveHome: View {
             // this; without it Start task never runs).
             .onChange(of: phase) { _, phase in
                 model.sceneChanged(isBackground: phase == .background)
+            }
+            // musedive://config?url=<https relay>&token=<token>[&goal=…]
+            // musedive://start?goal=…[&app=<url scheme>]
+            // One tapped link replaces copy-pasting URL + token every time
+            // the tunnel rotates.
+            .onOpenURL { url in
+                guard url.scheme == "musedive",
+                      let items = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems
+                else { return }
+                func value(_ name: String) -> String? {
+                    items.first { $0.name == name }?.value
+                }
+                let defaults = UserDefaults.standard
+                if let relay = value("url"), URL(string: relay)?.scheme == "https" {
+                    defaults.set(relay, forKey: "muse.relayURL")
+                }
+                if let token = value("token"), !token.isEmpty {
+                    RelayTokenVault.write(token)
+                }
+                if let goal = value("goal"), !goal.isEmpty {
+                    defaults.set(goal, forKey: "muse.goal")
+                    if url.host == "start" {
+                        defaults.set(value("app") ?? "", forKey: "muse.pendingApp")
+                        defaults.set(goal, forKey: "muse.pendingGoal")
+                    }
+                }
             }
         }
         // Design is light (hard-coded light gradients/cards in PhoneSetup);

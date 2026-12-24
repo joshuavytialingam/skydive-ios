@@ -19,83 +19,183 @@ enum RelayTokenVault {
         return String(data: data, encoding: .utf8) ?? ""
     }
     static func write(_ token: String) {
+        // Delete-then-add: SecItemUpdate silently failed when the item was
+        // created under a previous signing identity, losing the token.
+        SecItemDelete(query as CFDictionary)
+        guard !token.isEmpty else { return }
         let attributes: [String: Any] = [
             kSecValueData as String: Data(token.utf8),
             kSecAttrAccessible as String: kSecAttrAccessibleWhenUnlockedThisDeviceOnly]
-        if SecItemUpdate(query as CFDictionary, attributes as CFDictionary) == errSecItemNotFound {
-            SecItemAdd(query.merging(attributes) { _, v in v } as CFDictionary, nil)
-        }
+        SecItemAdd(query.merging(attributes) { _, v in v } as CFDictionary, nil)
     }
+}
+
+/// One-tap goal preset. `appURL` opens the target app right after arming,
+/// so there is no manual app-switch race.
+struct GoalPreset: Identifiable {
+    let id = UUID()
+    let title: String
+    let goal: String
+    let appURL: String?
 }
 
 struct GlidePanel: View {
     let model: ProbeModel
     enum Mode: String, CaseIterable { case muse = "Muse", local = "Local" }
-    @State private var mode: Mode = .muse
-    @State private var command = "Scroll down"
+    // Everything persists across launches: configure once, then one tap.
+    @AppStorage("muse.mode") private var modeRaw = Mode.muse.rawValue
+    @AppStorage("muse.goal") private var command = ""
     @AppStorage("muse.relayURL") private var relayURLText = ""
+    @AppStorage("muse.recentGoals") private var recentGoalsJSON = "[]"
+    @AppStorage("muse.pendingGoal") private var pendingGoal = ""
+    @AppStorage("muse.pendingApp") private var pendingApp = ""
     @State private var relayToken = RelayTokenVault.read()
-    @State private var confirm = false
+    @State private var showConfig = false
     @FocusState private var editing: Bool
+    @Environment(\.openURL) private var openURL
+
+    private var mode: Mode { Mode(rawValue: modeRaw) ?? .muse }
+    private var configured: Bool {
+        URL(string: relayURLText.trimmingCharacters(in: .whitespaces))?.scheme == "https"
+            && !relayToken.isEmpty
+    }
+    private var canStart: Bool {
+        model.canArmControlDemo && !command.trimmingCharacters(in: .whitespaces).isEmpty
+            && (mode == .local
+                ? GlideCommand.local(command) != nil || LabelAgent.label(command) != nil
+                : configured)
+    }
+    private var recentGoals: [String] {
+        (try? JSONDecoder().decode([String].self, from: Data(recentGoalsJSON.utf8))) ?? []
+    }
+    private let presets: [GoalPreset] = [
+        .init(title: "▶ Duolingo lesson",
+              goal: "Do one Duolingo lesson: answer each question correctly and tap Continue/Check until the lesson is complete.",
+              appURL: "duolingo://"),
+        .init(title: "▶ Scroll down", goal: "Scroll down", appURL: nil),
+        .init(title: "▶ Calculator 7+7",
+              goal: "Tap 7, then tap +, then tap 7, then tap =", appURL: nil),
+    ]
+
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
-            Picker("Control mode", selection: $mode) {
-                ForEach(Mode.allCases, id: \.self) { Text($0.rawValue).tag($0) }
+            Picker("Control mode", selection: $modeRaw) {
+                ForEach(Mode.allCases, id: \.self) { Text($0.rawValue).tag($0.rawValue) }
             }.pickerStyle(.segmented)
             Text("What should I do?").font(.title2.bold())
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack {
+                    ForEach(presets) { preset in
+                        Button(preset.title) { start(goal: preset.goal, appURL: preset.appURL) }
+                            .buttonStyle(.bordered).controlSize(.small)
+                            .disabled(!model.canArmControlDemo || (mode == .muse && !configured))
+                    }
+                    ForEach(recentGoals, id: \.self) { goal in
+                        Button(goal) { command = goal }
+                            .buttonStyle(.bordered).controlSize(.small).lineLimit(1)
+                    }
+                }
+            }
             TextField("Type or dictate a command", text: $command, axis: .vertical)
                 .lineLimit(1...4).focused($editing).textFieldStyle(.roundedBorder)
             if mode == .muse {
-                TextField("Muse relay URL (https://…)", text: $relayURLText)
-                    .autocorrectionDisabled().textInputAutocapitalization(.never)
-                    .keyboardType(.URL)
-                    .textFieldStyle(.roundedBorder).focused($editing)
-                SecureField("Muse relay token", text: $relayToken)
-                    .autocorrectionDisabled().textInputAutocapitalization(.never)
-                    .textFieldStyle(.roundedBorder).privacySensitive().focused($editing)
-                Text("Up to 12 actions. Each step sends your command and a full screenshot to your Muse relay. Decisions can take up to a minute.  Use only non-sensitive screens; Muse will not send, buy, delete or enter passwords. Taps can miss.")
-            } else {
-                HStack {
-                    ForEach(["Scroll down", "Tap General", "Type Hello"], id: \.self) { sample in
-                        Button(sample) { command = sample }.buttonStyle(.bordered).controlSize(.small)
+                if configured && !showConfig {
+                    HStack {
+                        Label("Relay saved", systemImage: "checkmark.circle.fill")
+                            .foregroundStyle(.green)
+                        Spacer()
+                        Button("Change") { showConfig = true }
                     }
+                } else {
+                    TextField("Muse relay URL (https://…)", text: $relayURLText)
+                        .autocorrectionDisabled().textInputAutocapitalization(.never)
+                        .keyboardType(.URL)
+                        .textFieldStyle(.roundedBorder).focused($editing)
+                    SecureField("Muse relay token", text: $relayToken)
+                        .autocorrectionDisabled().textInputAutocapitalization(.never)
+                        .textFieldStyle(.roundedBorder).privacySensitive().focused($editing)
+                        .onChange(of: relayToken) { _, value in
+                            RelayTokenVault.write(value.trimmingCharacters(in: .whitespacesAndNewlines))
+                        }
+                    Text("Saved on this phone — paste once. Or tap the musedive:// config link Muse sends to fill both automatically.")
+                        .font(.footnote).foregroundStyle(.secondary)
                 }
-                Text("Dictate Scroll up or down, Tap followed by a unique visible label, or Type followed by text. Type accepts up to 32 printable ASCII characters. MuseDive keeps screen images on this phone in Local mode.")
+                Text("Each step sends your command and a screenshot to your Muse relay. Use only non-sensitive screens; Muse will not send, buy, delete or enter passwords. Taps can miss.")
+            } else {
+                Text("Dictate Scroll up or down, Tap followed by a unique visible label, or Type followed by text. MuseDive keeps screen images on this phone in Local mode.")
             }
-            Text("Prepare the target app first. After starting, switch to it within 4 seconds. Return here to stop.")
-                .font(.callout.bold())
             if let run = model.agentRun {
                 Text("\(run.report.runner.status.rawValue.capitalized) · \(run.report.runner.acceptedInputCount) inputs accepted").bold()
                 if let reason = run.report.runner.stopReason { Text(reason) }
                 Text(model.glideStatus)
-                Text("Close this sheet and reconnect to run another task.")
+                Text("Return here to stop. Reconnect to run another task.")
             } else {
+                // One tap: no confirmation dialog. Tapping Start (or a ▶
+                // preset) is the consent; returning here stops the run.
                 Button {
-                    editing = false
-                    confirm = true
+                    start(goal: command, appURL: nil)
                 } label: {
                     Label("Start task", systemImage: "play.fill").frame(maxWidth: .infinity)
                 }.buttonStyle(.borderedProminent).controlSize(.large)
-                .disabled(!model.canArmControlDemo || command.isEmpty || (mode == .muse && (URL(string: relayURLText.trimmingCharacters(in: .whitespaces))?.scheme != "https" || relayToken.isEmpty)) || (mode == .local && GlideCommand.local(command) == nil && LabelAgent.label(command) == nil))
-                if !model.canArmControlDemo { Text("Return to phone setup to connect.").foregroundStyle(.secondary) }
+                .disabled(!canStart)
+                if !model.canArmControlDemo {
+                    Text("Return to phone setup to connect.").foregroundStyle(.secondary)
+                } else if mode == .muse && !configured {
+                    Text("Paste relay URL + token once, or tap Muse's config link.").foregroundStyle(.secondary)
+                } else {
+                    Text("Starts immediately — switch to the target app. Return here to stop.")
+                        .font(.footnote).foregroundStyle(.secondary)
+                }
             }
         }
         .font(.subheadline)
         .foregroundStyle(.primary)
         .preferredColorScheme(.light)
         .padding().background(.indigo.opacity(0.07), in: RoundedRectangle(cornerRadius: 22))
-        .confirmationDialog(mode == .muse ? "Send screenshots to Muse and allow up to 12 actions?" : "Allow one action in the next app?", isPresented: $confirm, titleVisibility: .visible) {
-            Button("Start and switch apps") {
-                switch mode {
-                case .muse:
-                    RelayTokenVault.write(relayToken.trimmingCharacters(in: .whitespacesAndNewlines))
-                    model.armGlide(goal: command, key: nil,
-                                   relayURL: URL(string: relayURLText.trimmingCharacters(in: .whitespaces)),
-                                   relayToken: relayToken.trimmingCharacters(in: .whitespacesAndNewlines))
-                case .local:
-                    model.armGlide(goal: command, key: nil)
-                }
-            }
+        .onAppear { consumePendingStart() }
+        .onChange(of: pendingGoal) { _, _ in consumePendingStart() }
+        .onChange(of: relayURLText) { _, _ in
+            // Deep-link config may have just landed; refresh token field.
+            let saved = RelayTokenVault.read()
+            if !saved.isEmpty { relayToken = saved }
+            if configured { showConfig = false }
+        }
+    }
+
+    private func start(goal: String, appURL: String?) {
+        let goal = goal.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !goal.isEmpty, model.canArmControlDemo else { return }
+        editing = false
+        command = goal
+        var recent = recentGoals.filter { $0 != goal }
+        recent.insert(goal, at: 0)
+        recentGoalsJSON = String(data: (try? JSONEncoder().encode(Array(recent.prefix(5)))) ?? Data("[]".utf8),
+                                 encoding: .utf8) ?? "[]"
+        switch mode {
+        case .muse:
+            guard configured else { showConfig = true; return }
+            RelayTokenVault.write(relayToken.trimmingCharacters(in: .whitespacesAndNewlines))
+            model.armGlide(goal: goal, key: nil,
+                           relayURL: URL(string: relayURLText.trimmingCharacters(in: .whitespaces)),
+                           relayToken: relayToken.trimmingCharacters(in: .whitespacesAndNewlines))
+        case .local:
+            model.armGlide(goal: goal, key: nil)
+        }
+        if let appURL, let url = URL(string: appURL) {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) { openURL(url) }
+        }
+    }
+
+    /// musedive://start?goal=…&app=… — auto-start once armed-ready.
+    private func consumePendingStart() {
+        guard !pendingGoal.isEmpty else { return }
+        let goal = pendingGoal
+        let app = pendingApp.isEmpty ? nil : pendingApp
+        pendingGoal = ""
+        pendingApp = ""
+        command = goal
+        if model.canArmControlDemo && (mode == .local || configured) {
+            start(goal: goal, appURL: app)
         }
     }
 }
