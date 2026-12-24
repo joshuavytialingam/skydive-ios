@@ -18,7 +18,7 @@ public struct PhoneActionRunner {
         public var requiredFrames = 2
         public init() {}
         var valid: Bool {
-            maximumInputs > 0 && maximumInputs <= 100 && maximumTaps > 0 && maximumTaps <= 100 && maximumDecisions > 0 && maximumDecisions <= 200 &&
+            maximumInputs > 0 && maximumInputs <= 100 && maximumTaps > 0 && maximumTaps <= 100 && maximumDecisions > 0 && maximumDecisions <= 10000 &&
             requiredFrames > 0 && requiredFrames <= 10 &&
             [runTimeout, decisionTimeout, deliveryTimeout, frameTimeout, maximumFrameAge,
              maximumDecisionFrameAge, initialDelay, afterTapDelay].allSatisfy { $0.isFinite && $0 > 0 }
