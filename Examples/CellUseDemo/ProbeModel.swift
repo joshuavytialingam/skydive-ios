@@ -175,6 +175,9 @@ final class ProbeModel {
             agent = ScriptedPhoneAgent(actions: [action, .finish])
             provider = "Local"
         } else { return }
+        // Silent-audio keepalive only for relay runs (slow decisions, no
+        // audio of their own); started now while still foregrounded.
+        if relayURL != nil { KeepAlive.shared.start() }
         armRuntime(session: session, agent: agent, provider: provider, demo: "Glide")
         message = "Switch to your target app now. Return to MuseDive to cancel."
         glideStatus = ""
@@ -193,6 +196,7 @@ final class ProbeModel {
         agentRun = OnDeviceAgentRun(runID: generation, session: session, agent: agent, providerName: provider, extended: extendedRun, demo: demo) { [weak self] in
             Task { @MainActor in
                 guard let self, self.evidence.generation == generation else { return }
+                KeepAlive.shared.stop()
                 if self.extendedRun, self.continuedWork.running, let result = self.agentRun?.report.runner {
                     let completed = result.status == .completed
                     self.continuedWork.updateAgentProgress(resolvedDecisions: result.observations.filter { $0.resolvedSeconds != nil }.count, completed: completed)
@@ -728,6 +732,7 @@ final class ProbeModel {
             evidence.stage(.background, generation: evidence.generation)
             if !streamingAudio && (!extendedRun || !continuedWork.running) { beginBackgroundLease() }
         } else if !isBackground {
+            if returnedFromBackground { KeepAlive.shared.stop() }
             if returnedFromBackground { agentRun?.cancel("returnedToForeground") }
             if returnedFromBackground { stopSequence("returnedToForegroundBeforeCompletion") }
             if returnedFromBackground, selectedGate.armed { disarmSelectedTap(status: "returnedBeforeTap") }
@@ -738,6 +743,7 @@ final class ProbeModel {
     }
 
     func stop() async {
+        KeepAlive.shared.stop()
         agentRun?.cancel("stoppedByUser", notify: false)
         stopSequence("stoppedByUser")
         disarmSelectedTap(status: "stopped")
