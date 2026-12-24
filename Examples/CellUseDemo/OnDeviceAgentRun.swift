@@ -39,10 +39,10 @@ final class OnDeviceAgentRun {
             configuration.initialDelay = 3
             configuration.decisionTimeout = 150
             configuration.maximumDecisionFrameAge = 150
-            configuration.maximumDecisions = 12
-            configuration.maximumTaps = 20
-            configuration.maximumInputs = 32
-            configuration.afterTapDelay = 0.4
+            configuration.maximumDecisions = 5000 // live stream: one decision per frame
+            configuration.maximumTaps = 100
+            configuration.maximumInputs = 100
+            configuration.afterTapDelay = 0.25
             configuration.runTimeout = 900
             configuration.frameTimeout = 30
             configuration.requiredFrames = 1

@@ -172,7 +172,10 @@ actor MuseAgent: PhoneAgent {
     /// one per fresh frame with NO network round trip — this is what
     /// makes multi-tap tasks fast (~1s/step instead of ~30s/step).
     private var pendingPlan = [PhoneAction]()
-    static let maxActions = 20
+    /// Set when relay answers with a short wait (live-stream mode):
+    /// shrink frames so the loop runs at several fps, not ~1.
+    private var streaming = false
+    static let maxActions = 100
     static let maxPlanSteps = 8
 
     init(relayURL: URL, token: String, goal: String,
@@ -185,11 +188,11 @@ actor MuseAgent: PhoneAgent {
 
     /// ~800px-wide JPEG at quality 0.6; falls back to original PNG bytes
     /// (relay sniffs magic bytes) if decode/encode fails.
-    static func jpegScreenshot(_ png: Data) -> (data: Data, width: Int, height: Int) {
+    static func jpegScreenshot(_ png: Data, streaming: Bool = false) -> (data: Data, width: Int, height: Int) {
         guard let image = UIImage(data: png), image.size.width > 0 else {
             return (png, 0, 0)
         }
-        let targetWidth: CGFloat = 720
+        let targetWidth: CGFloat = streaming ? 540 : 720
         let scale = min(1, targetWidth / image.size.width)
         let size = CGSize(width: (image.size.width * scale).rounded(),
                           height: (image.size.height * scale).rounded())
@@ -199,7 +202,7 @@ actor MuseAgent: PhoneAgent {
         let resized = UIGraphicsImageRenderer(size: size, format: format).image { _ in
             image.draw(in: CGRect(origin: .zero, size: size))
         }
-        guard let jpeg = resized.jpegData(compressionQuality: 0.5) else {
+        guard let jpeg = resized.jpegData(compressionQuality: streaming ? 0.4 : 0.5) else {
             return (png, Int(image.size.width), Int(image.size.height))
         }
         return (jpeg, Int(size.width), Int(size.height))
@@ -216,11 +219,11 @@ actor MuseAgent: PhoneAgent {
             await update("Muse plan: " + action.kind)
             return PhoneDecision(observation: observation, action: action)
         }
-        await update("Asking Muse… (can take up to a minute)")
+        if !streaming { await update("Asking Muse… (can take up to a minute)") }
         // Downscale to ~800px-wide JPEG q0.6: full-res PNG (2-5MB, +33%
         // base64) stalls on free tunnels. Coordinates are normalized, so
         // resolution loss does not affect tap mapping.
-        let shot = Self.jpegScreenshot(observation.screenshotPNG)
+        let shot = Self.jpegScreenshot(observation.screenshotPNG, streaming: streaming)
         let body: [String: Any] = [
             "observation_id": observation.frame.id.uuidString,
             "goal": goal,
@@ -263,7 +266,10 @@ actor MuseAgent: PhoneAgent {
             } else {
                 action = try reply.validated()
             }
-            history.append(String(data: data, encoding: .utf8) ?? (reply.action ?? "plan"))
+            streaming = reply.action == "wait" && (reply.seconds ?? 9) <= 0.3
+            if !streaming {
+                history.append(String(data: data, encoding: .utf8) ?? (reply.action ?? "plan"))
+            }
             await update(action == .finish
                 ? (reply.note ?? "Muse stopped. Check the result.")
                 : "Muse: " + action.kind)
