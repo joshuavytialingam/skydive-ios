@@ -13,8 +13,9 @@
     <key>CFBundleURLName</key><string>com.raynan.celluse.musedive</string>
     <key>CFBundleURLSchemes</key><array><string>musedive</string></array>
   </dict></array>
-  <key>UIBackgroundModes</key><array><string>audio</string><string>processing</string></array>
+  <key>UIBackgroundModes</key><array><string>audio</string><string>processing</string><string>screen-capture</string></array>
   <key>BGTaskSchedulerPermittedIdentifiers</key><array><string>$(PRODUCT_BUNDLE_IDENTIFIER).probe.*</string></array>
+  <key>NSScreenCaptureUsageDescription</key><string>MuseDive streams your screen to your Muse relay only while live screen share is on, so Muse can see and tap for you.</string>
   <key>NSMicrophoneUsageDescription</key><string>MuseDive uses the microphone only if you dictate a command.</string>
   <key>NSLocalNetworkUsageDescription</key><string>MuseDive uses the local network to find and pair with this iPhone so you can control it by voice.</string>
   <key>NSBonjourServices</key><array>
