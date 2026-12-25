@@ -22,8 +22,6 @@
     <string>_remotepairing._tcp</string>
     <string>_remotepairing-manual-pairing._tcp</string>
   </array>
-  <key>NSSupportsLiveActivities</key><true/>
-  <key>NSSupportsLiveActivitiesFrequentUpdates</key><true/>
   <key>UILaunchScreen</key><dict/>
   <key>UIApplicationSceneManifest</key><dict><key>UIApplicationSupportsMultipleScenes</key><false/></dict>
   <key>UISupportedInterfaceOrientations</key><array><string>UIInterfaceOrientationPortrait</string></array>
