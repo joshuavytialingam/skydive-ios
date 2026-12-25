@@ -98,7 +98,7 @@ private func reply(_ frame: PhoneFrame, _ action: PhoneAction) -> PhoneDecision 
     #expect(runner.snapshot.taps.count == 1)
 }
 
-@Test(arguments: [PhoneAction.tap(x: .nan, y: 0.5), .tap(x:1.1, y: 0.5), .tap(x: -0.1, y: 0.5),
+@Test(arguments: [PhoneAction.tap(x: .nan, y: 0.5), .tap(x: 1, y: 0.5), .tap(x: -0.1, y: 0.5),
                   .tap(x: 0.5, y: .infinity), .wait(seconds: 0), .wait(seconds: 6), .wait(seconds: .nan)])
 func malformedActionsNeverProduceCommands(action: PhoneAction) {
     var (runner, frame) = ready()
@@ -214,4 +214,28 @@ func deliveryFailureOrTimeoutNeverRetries(timeout: Bool) throws {
     #expect(throws: (any Error).self) {
         try decoder.decode(PhoneDecision.self, from: Data("{\"action\":{\"unknown\":{}}}".utf8))
     }
+}
+
+@Test func recoverFromStaleContextReobservesInsteadOfStopping() throws {
+    var configuration = PhoneActionRunner.Configuration()
+    configuration.recoverFromStaleContext = true
+    configuration.maximumFrameAge = 60; configuration.runTimeout = 900
+    configuration.decisionTimeout = 150; configuration.frameTimeout = 30
+    var (runner, frame) = ready(configuration: configuration)
+    let command = try #require(runner.resolve(reply(frame, .tap(x: 0.2, y: 0.6)), now: 4.8))
+    runner.acknowledge(command: command.id, accepted: false, now: 4.9)
+    #expect(runner.active && runner.snapshot.stopReason == nil)
+    #expect(runner.snapshot.acceptedTapCount == 0)
+    _ = runner.offer(screen(runner, 6), inputReady: true, now: 6)
+    let again = screen(runner, 6.2)
+    #expect(runner.offer(again, inputReady: true, now: 6.2))
+    runner.reobserve(now: 6.3)
+    #expect(runner.active && runner.snapshot.status == .observing)
+    #expect(runner.snapshot.observations.last?.actionKind == "staleReobserve")
+    _ = runner.offer(screen(runner, 6.6), inputReady: true, now: 6.6)
+    #expect(runner.offer(screen(runner, 6.8), inputReady: true, now: 6.8))
+    // Fresh-frame timeout while observing extends instead of stopping.
+    runner.reobserve(now: 7)
+    runner.tick(at: 100)
+    #expect(runner.active && runner.snapshot.stopReason == nil)
 }
