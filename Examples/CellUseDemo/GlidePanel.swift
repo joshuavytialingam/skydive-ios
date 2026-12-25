@@ -162,10 +162,8 @@ struct GlidePanel: View {
                             .font(.footnote).foregroundStyle(.secondary)
                     }
                 }
-                if configured && !BroadcastConfig.groupAvailable {
-                    Text("Warning: app group unavailable (signer may have stripped it) — broadcast may fail to read relay config. Screenshot stream still works.")
-                        .font(.footnote).foregroundStyle(.orange)
-                }
+                Text("Broadcast finds the relay automatically — no app group needed.")
+                    .font(.footnote).foregroundStyle(.secondary)
                 Text("Each step sends your command and a screenshot to your Muse relay. Use only non-sensitive screens; Muse will not send, buy, delete or enter passwords. Taps can miss.")
             } else {
                 Text("Dictate Scroll up or down, Tap followed by a unique visible label, or Type followed by text. MuseDive keeps screen images on this phone in Local mode.")
