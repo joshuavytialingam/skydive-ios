@@ -45,6 +45,7 @@ final class SampleHandler: RPBroadcastSampleHandler, @unchecked Sendable {
     private var lastFrameAt = 0.0
     private var lastConfigAt = 0.0
     private var task: URLSessionDataTask?
+    private var diagSent: Set<String> = []
 
     private lazy var session: URLSession = {
         let config = URLSessionConfiguration.ephemeral
@@ -103,7 +104,8 @@ final class SampleHandler: RPBroadcastSampleHandler, @unchecked Sendable {
         lock.unlock()
         if configStale { loadConfig() }
 
-        guard let jpeg = Self.jpegFrame(from: sampleBuffer) else { return }
+        let jpeg = autoreleasepool { Self.jpegFrame(from: sampleBuffer) }
+        guard let jpeg else { return }
         lock.lock()
         if uploading {
             pendingJPEG = jpeg // latest wins; drop stale frame
@@ -121,15 +123,23 @@ final class SampleHandler: RPBroadcastSampleHandler, @unchecked Sendable {
         let already = relayURL != nil && !token.isEmpty
         lock.unlock()
         if already { return }
-        // App group (works only if signer preserved it).
-        let defaults = UserDefaults(suiteName: Self.groupID)
-        if let urlText = defaults?.string(forKey: "muse.relayURL"),
-           let url = URL(string: urlText), url.scheme == "https",
-           let saved = defaults?.string(forKey: "muse.relayToken"), !saved.isEmpty {
-            lock.lock(); relayURL = url; token = saved; lock.unlock()
+        // Discovery FIRST: a stale app-group URL must never shadow the
+        // signed current tunnel (that loop silently killed frames).
+        // App group is only a fallback when discovery is unconfigured
+        // and the group container actually exists (signer preserved it).
+        if !RelayDiscovery.discoveryURL.isEmpty {
+            fetchDiscovery()
             return
         }
-        fetchDiscovery()
+        guard FileManager.default.containerURL(
+                forSecurityApplicationGroupIdentifier: Self.groupID) != nil,
+              let defaults = UserDefaults(suiteName: Self.groupID),
+              let urlText = defaults.string(forKey: "muse.relayURL"),
+              let url = URL(string: urlText), url.scheme == "https",
+              let saved = defaults.string(forKey: "muse.relayToken"),
+              !saved.isEmpty
+        else { return }
+        lock.lock(); relayURL = url; token = saved; lock.unlock()
     }
 
     /// GET fixed discovery URL (Telegraph getPage) — page text is
@@ -154,6 +164,7 @@ final class SampleHandler: RPBroadcastSampleHandler, @unchecked Sendable {
             self.relayURL = relay
             self.token = RelayDiscovery.frameKey
             self.lock.unlock()
+            self.diag("ext_config_ok")
         }.resume()
     }
 
@@ -182,6 +193,9 @@ final class SampleHandler: RPBroadcastSampleHandler, @unchecked Sendable {
     }
 
     private static func verify(relayText: String, ts: Int, sig: String) -> Bool {
+        // Reject stale payloads (>2 h): tunnel lives ~1 h, watchdog
+        // republishes hourly, so anything older points at a dead URL.
+        guard abs(Int(Date().timeIntervalSince1970) - ts) < 7200 else { return false }
         var keyBytes: [UInt8] = []
         var hex = RelayDiscovery.hmacKeyHex
         while hex.count >= 2 {
@@ -194,6 +208,24 @@ final class SampleHandler: RPBroadcastSampleHandler, @unchecked Sendable {
             using: SymmetricKey(data: keyBytes))
         let expected = mac.map { String(format: "%02x", $0) }.joined()
         return expected == sig.lowercased()
+    }
+
+    /// One-shot diagnostic beacon (relay queue/diag.jsonl) so a
+    /// silent extension failure is visible server-side.
+    private func diag(_ event: String) {
+        lock.lock()
+        let base = relayURL, bearer = token
+        let fresh = diagSent.insert(event).inserted
+        lock.unlock()
+        guard fresh, let base, !bearer.isEmpty else { return }
+        var request = URLRequest(url: base.appendingPathComponent("diag"))
+        request.httpMethod = "POST"
+        request.timeoutInterval = 5
+        request.setValue("Bearer " + bearer, forHTTPHeaderField: "Authorization")
+        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        request.httpBody = try? JSONSerialization.data(
+            withJSONObject: ["event": event, "source": "broadcast-ext"])
+        session.dataTask(with: request).resume()
     }
 
     private func upload(_ jpeg: Data) {
@@ -213,10 +245,14 @@ final class SampleHandler: RPBroadcastSampleHandler, @unchecked Sendable {
         request.httpBody = jpeg
         let current = session.dataTask(with: request) { [weak self] _, response, error in
             if error != nil || (response as? HTTPURLResponse)?.statusCode != 200 {
+                self?.diag("ext_frame_failed")
                 // Stale tunnel URL: drop config, discovery refetch
                 // (throttled by the 5 s config check) finds the new one.
                 self?.lock.lock(); self?.relayURL = nil; self?.token = ""
                 self?.lock.unlock()
+            }
+            if error == nil, (response as? HTTPURLResponse)?.statusCode == 200 {
+                self?.diag("ext_frame_ok")
             }
             guard let self else { return }
             self.lock.lock()
