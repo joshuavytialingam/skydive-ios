@@ -45,6 +45,9 @@ final class OnDeviceAgentRun {
             configuration.afterTapDelay = 0.25
             configuration.runTimeout = 900
             configuration.frameTimeout = 30
+            configuration.maximumFrameAge = 60 // decisions take 17-44s; 2s default killed every input
+            configuration.deliveryTimeout = 30
+            configuration.recoverFromStaleContext = true
             configuration.requiredFrames = 1
         }
         if extended { configuration.initialDelay = 60; configuration.runTimeout = 95 }
