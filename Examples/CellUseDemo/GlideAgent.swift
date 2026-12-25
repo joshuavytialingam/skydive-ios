@@ -36,6 +36,9 @@ actor GlideAgent: PhoneAgent {
         // Muse relay extensions (optional; OpenAI replies omit them).
         let from_x, from_y, to_x, to_y, duration, seconds: Double?
         let note: String?
+        // Relay: ReplayKit broadcast frames are fresh, so the host can
+        // stop uploading screenshots and just poll for click actions.
+        let broadcast: Bool?
         // Plan batching (Muse relay only): one decision may carry up to
         // 8 actions executed back-to-back without re-asking Muse.
         let actions: [Reply]?
@@ -175,6 +178,9 @@ actor MuseAgent: PhoneAgent {
     /// Set when relay answers with a short wait (live-stream mode):
     /// shrink frames so the loop runs at several fps, not ~1.
     private var streaming = false
+    /// True while relay reports fresh ReplayKit broadcast frames:
+    /// skip screenshot capture/upload, /observe becomes action poll.
+    private var broadcast = false
     static let maxActions = 100
     static let maxPlanSteps = 8
 
@@ -223,11 +229,14 @@ actor MuseAgent: PhoneAgent {
         // Downscale to ~800px-wide JPEG q0.6: full-res PNG (2-5MB, +33%
         // base64) stalls on free tunnels. Coordinates are normalized, so
         // resolution loss does not affect tap mapping.
-        let shot = Self.jpegScreenshot(observation.screenshotPNG, streaming: streaming)
+        let shot = broadcast
+            ? (data: Data(), width: 0, height: 0)
+            : Self.jpegScreenshot(observation.screenshotPNG, streaming: streaming)
         let body: [String: Any] = [
             "observation_id": observation.frame.id.uuidString,
             "goal": goal,
             "screenshot_jpeg_b64": shot.data.base64EncodedString(),
+            "no_screenshot": broadcast,
             "screenshot_width": shot.width,
             "screenshot_height": shot.height,
             "history": history,
@@ -267,6 +276,7 @@ actor MuseAgent: PhoneAgent {
                 action = try reply.validated()
             }
             streaming = reply.action == "wait" && (reply.seconds ?? 9) <= 0.3
+            broadcast = reply.broadcast ?? false
             if !streaming {
                 history.append(String(data: data, encoding: .utf8) ?? (reply.action ?? "plan"))
             }

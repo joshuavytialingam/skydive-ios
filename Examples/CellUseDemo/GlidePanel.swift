@@ -1,5 +1,6 @@
 import SwiftUI
 import Security
+import ReplayKit
 import CellUse
 
 /// Muse relay token in Keychain (fork addition). URL is not secret and
@@ -28,6 +29,39 @@ enum RelayTokenVault {
             kSecAttrAccessible as String: kSecAttrAccessibleWhenUnlockedThisDeviceOnly]
         SecItemAdd(query.merging(attributes) { _, v in v } as CFDictionary, nil)
     }
+}
+
+/// Relay config shared with the MuseBroadcast ReplayKit extension via
+/// app-group defaults (the extension is a separate process and cannot
+/// read the host's Keychain/AppStorage). Token therefore also lives in
+/// the group container — same device, same signer, supervised use only.
+enum BroadcastConfig {
+    static let groupID = "group.com.raynan.celluse"
+    /// Reuses the old Live Activity bundle ID: no extra App ID burned.
+    static let extensionBundleID = "com.raynan.celluse.activity"
+    static var groupAvailable: Bool {
+        FileManager.default.containerURL(
+            forSecurityApplicationGroupIdentifier: groupID) != nil
+    }
+    static func save(relayURL: String, token: String) {
+        guard let defaults = UserDefaults(suiteName: groupID) else { return }
+        defaults.set(relayURL, forKey: "muse.relayURL")
+        defaults.set(token, forKey: "muse.relayToken")
+    }
+}
+
+/// System broadcast picker (ReplayKit). Tapping it shows the iOS sheet;
+/// choose MuseDive, Start Broadcast. Frames then stream to the relay
+/// live page at video-ish rates instead of screenshot-per-step.
+struct BroadcastPicker: UIViewRepresentable {
+    func makeUIView(context: Context) -> RPSystemBroadcastPickerView {
+        let picker = RPSystemBroadcastPickerView(
+            frame: CGRect(x: 0, y: 0, width: 44, height: 44))
+        picker.preferredExtension = BroadcastConfig.extensionBundleID
+        picker.showsMicrophoneButton = false
+        return picker
+    }
+    func updateUIView(_ view: RPSystemBroadcastPickerView, context: Context) {}
 }
 
 /// One-tap goal preset. `appURL` opens the target app right after arming,
@@ -60,9 +94,12 @@ struct GlidePanel: View {
             && !relayToken.isEmpty
     }
     private var canStart: Bool {
-        model.canArmControlDemo && !command.trimmingCharacters(in: .whitespaces).isEmpty
+        // Muse mode: goal may be blank — Muse sets it relay-side from
+        // chat (current-goal.txt), Joshua only taps Start.
+        model.canArmControlDemo
             && (mode == .local
-                ? GlideCommand.local(command) != nil || LabelAgent.label(command) != nil
+                ? !command.trimmingCharacters(in: .whitespaces).isEmpty
+                    && (GlideCommand.local(command) != nil || LabelAgent.label(command) != nil)
                 : configured)
     }
     private var recentGoals: [String] {
@@ -117,6 +154,18 @@ struct GlidePanel: View {
                     Text("Saved on this phone — paste once. Or tap the musedive:// config link Muse sends to fill both automatically.")
                         .font(.footnote).foregroundStyle(.secondary)
                 }
+                HStack(spacing: 10) {
+                    BroadcastPicker().frame(width: 44, height: 44)
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("ReplayKit live stream").bold()
+                        Text("Tap the broadcast icon, choose MuseDive, Start Broadcast — then Start task below. Real live frames to Muse's page; stop broadcast from the red indicator.")
+                            .font(.footnote).foregroundStyle(.secondary)
+                    }
+                }
+                if configured && !BroadcastConfig.groupAvailable {
+                    Text("Warning: app group unavailable (signer may have stripped it) — broadcast may fail to read relay config. Screenshot stream still works.")
+                        .font(.footnote).foregroundStyle(.orange)
+                }
                 Text("Each step sends your command and a screenshot to your Muse relay. Use only non-sensitive screens; Muse will not send, buy, delete or enter passwords. Taps can miss.")
             } else {
                 Text("Dictate Scroll up or down, Tap followed by a unique visible label, or Type followed by text. MuseDive keeps screen images on this phone in Local mode.")
@@ -149,29 +198,53 @@ struct GlidePanel: View {
         .foregroundStyle(.primary)
         .preferredColorScheme(.light)
         .padding().background(.indigo.opacity(0.07), in: RoundedRectangle(cornerRadius: 22))
-        .onAppear { consumePendingStart() }
+        .onAppear {
+            if configured {
+                BroadcastConfig.save(
+                    relayURL: relayURLText.trimmingCharacters(in: .whitespaces),
+                    token: relayToken.trimmingCharacters(in: .whitespacesAndNewlines))
+            }
+            consumePendingStart()
+        }
         .onChange(of: pendingGoal) { _, _ in consumePendingStart() }
         .onChange(of: relayURLText) { _, _ in
             // Deep-link config may have just landed; refresh token field.
             let saved = RelayTokenVault.read()
             if !saved.isEmpty { relayToken = saved }
-            if configured { showConfig = false }
+            if configured {
+                showConfig = false
+                BroadcastConfig.save(
+                    relayURL: relayURLText.trimmingCharacters(in: .whitespaces),
+                    token: relayToken.trimmingCharacters(in: .whitespacesAndNewlines))
+            }
+        }
+        .onChange(of: relayToken) { _, _ in
+            if configured {
+                BroadcastConfig.save(
+                    relayURL: relayURLText.trimmingCharacters(in: .whitespaces),
+                    token: relayToken.trimmingCharacters(in: .whitespacesAndNewlines))
+            }
         }
     }
 
     private func start(goal: String, appURL: String?) {
         let goal = goal.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !goal.isEmpty, model.canArmControlDemo else { return }
+        guard model.canArmControlDemo, mode == .muse || !goal.isEmpty else { return }
         editing = false
         command = goal
-        var recent = recentGoals.filter { $0 != goal }
-        recent.insert(goal, at: 0)
-        recentGoalsJSON = String(data: (try? JSONEncoder().encode(Array(recent.prefix(5)))) ?? Data("[]".utf8),
-                                 encoding: .utf8) ?? "[]"
+        if !goal.isEmpty {
+            var recent = recentGoals.filter { $0 != goal }
+            recent.insert(goal, at: 0)
+            recentGoalsJSON = String(data: (try? JSONEncoder().encode(Array(recent.prefix(5)))) ?? Data("[]".utf8),
+                                     encoding: .utf8) ?? "[]"
+        }
         switch mode {
         case .muse:
             guard configured else { showConfig = true; return }
             RelayTokenVault.write(relayToken.trimmingCharacters(in: .whitespacesAndNewlines))
+            BroadcastConfig.save(
+                relayURL: relayURLText.trimmingCharacters(in: .whitespaces),
+                token: relayToken.trimmingCharacters(in: .whitespacesAndNewlines))
             model.armGlide(goal: goal, key: nil,
                            relayURL: URL(string: relayURLText.trimmingCharacters(in: .whitespaces)),
                            relayToken: relayToken.trimmingCharacters(in: .whitespacesAndNewlines))
