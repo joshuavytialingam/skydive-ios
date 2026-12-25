@@ -16,6 +16,8 @@ public struct PhoneActionRunner {
         public var initialDelay: Double = 3
         public var afterTapDelay: Double = 1
         public var requiredFrames = 2
+        /// MuseDive: stale context / uncertain delivery re-observes instead of ending the run.
+        public var recoverFromStaleContext = false
         public init() {}
         var valid: Bool {
             maximumInputs > 0 && maximumInputs <= 100 && maximumTaps > 0 && maximumTaps <= 100 && maximumDecisions > 0 && maximumDecisions <= 10000 &&
@@ -98,6 +100,10 @@ public struct PhoneActionRunner {
         guard now.isFinite, now >= startedAt else { stop("invalidClock"); return }
         if now - startedAt > configuration.runTimeout { stop("runTimedOut"); return }
         if now > deadline {
+            if configuration.recoverFromStaleContext,
+               snapshot.status == .observing || snapshot.status == .waiting {
+                awaitFrames(at: now, waiting: snapshot.status == .waiting); return
+            }
             let reason = snapshot.status == .deciding ? "decisionTimedOut" :
                 snapshot.status == .delivering ? "deliveryUncertainNoRetry" : "freshFrameTimedOut"
             stop(reason)
@@ -142,7 +148,10 @@ public struct PhoneActionRunner {
         guard snapshot.status == .deciding, decision.runID == snapshot.runID,
               let frame = pending, decision.observationID == frame.id else { return nil }
         guard decision.version == 1 else { stop("unsupportedDecisionVersion"); return nil }
-        guard now - frame.capturedAt <= configuration.maximumDecisionFrameAge else { stop("staleDecision"); return nil }
+        guard now - frame.capturedAt <= configuration.maximumDecisionFrameAge else {
+            if configuration.recoverFromStaleContext { reobserve(now: now) } else { stop("staleDecision") }
+            return nil
+        }
         pending = nil
         let index = snapshot.observations.count - 1
         snapshot.observations[index].resolvedSeconds = now - startedAt
@@ -174,9 +183,25 @@ public struct PhoneActionRunner {
         tick(at: now)
         guard snapshot.status == .delivering, id == commandID else { return }
         commandID = nil
-        guard accepted else { stop("deliveryUncertainNoRetry"); return }
+        guard accepted else {
+            // Uncertain/partial delivery: next observation shows actual state; agent re-decides.
+            if configuration.recoverFromStaleContext { awaitFrames(at: now + configuration.afterTapDelay, waiting: false) }
+            else { stop("deliveryUncertainNoRetry") }
+            return
+        }
         snapshot.inputs[snapshot.inputs.count - 1].acceptedSeconds = now - startedAt
         awaitFrames(at: now + configuration.afterTapDelay, waiting: false)
+    }
+
+    /// Discard the pending decision (stale context) and observe again; run continues.
+    public mutating func reobserve(now: Double) {
+        guard active else { return }
+        pending = nil; commandID = nil
+        if !snapshot.observations.isEmpty, snapshot.observations[snapshot.observations.count - 1].actionKind == nil {
+            snapshot.observations[snapshot.observations.count - 1].actionKind = "staleReobserve"
+            snapshot.observations[snapshot.observations.count - 1].resolvedSeconds = now - startedAt
+        }
+        awaitFrames(at: now + 0.25, waiting: false)
     }
 
     private mutating func awaitFrames(at time: Double, waiting: Bool) {
