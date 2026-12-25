@@ -21,6 +21,8 @@ public final class CellUseRuntime {
     private var watchdog: Task<Void, Never>?
     private var endedNotified = false
     private var latestFrame: RemoteDisplayFrame?
+    private var latestFrameFreshAt: Date?
+    private var lastReofferAt: Double = 0
     private var currentInputReady = false
     public var runID: UUID { snapshot.runID }
     public var active: Bool { runner.active || snapshot.status == .idle }
@@ -41,6 +43,7 @@ public final class CellUseRuntime {
                 do { try await Task.sleep(for: .milliseconds(250)) } catch { return }
                 guard let self else { return }
                 self.runner.tick(at: ProcessInfo.processInfo.systemUptime)
+                self.reofferStaticFrameIfNeeded()
                 self.publish()
                 if !self.runner.active { self.finishIfNeeded(); return }
             }
@@ -57,9 +60,32 @@ public final class CellUseRuntime {
     public func receive(_ frame: RemoteDisplayFrame, inputReady: Bool) {
         guard runner.active, frame.metadata.generation.rawValue == session.id.rawValue else { return }
         latestFrame = frame
+        latestFrameFreshAt = frame.metadata.receivedAt
         currentInputReady = inputReady
+        process(frame, inputReady: inputReady, age: Date().timeIntervalSince(frame.metadata.receivedAt))
+    }
+
+    /// Screenshot service only sends on change: a static screen sends nothing,
+    /// so re-offer the last frame (timestamp refreshed) while observing/waiting.
+    /// While deciding/delivering, no new frame means screen unchanged: keep it fresh.
+    private func reofferStaticFrameIfNeeded() {
+        guard runner.configuration.recoverFromStaleContext, runner.active,
+              let frame = latestFrame else { return }
+        switch runner.snapshot.status {
+        case .deciding, .delivering:
+            latestFrameFreshAt = Date()
+        case .observing, .waiting:
+            let now = ProcessInfo.processInfo.systemUptime
+            guard currentInputReady, now - lastReofferAt >= 1 else { return }
+            lastReofferAt = now
+            latestFrameFreshAt = Date()
+            process(frame, inputReady: currentInputReady, age: 0)
+        default: break
+        }
+    }
+
+    private func process(_ frame: RemoteDisplayFrame, inputReady: Bool, age: Double) {
         let now = ProcessInfo.processInfo.systemUptime
-        let age = Date().timeIntervalSince(frame.metadata.receivedAt)
         let metadata = PhoneFrame(runID: runID, width: frame.image.width, height: frame.image.height,
                                   capturedAt: now - age, portrait: frame.metadata.orientation == .portrait)
         let request = runner.offer(metadata, inputReady: inputReady, now: now)
@@ -81,8 +107,11 @@ public final class CellUseRuntime {
                           latest.metadata.orientation == .portrait,
                           latest.image.width == observation.frame.width,
                           latest.image.height == observation.frame.height,
-                          (0...self.runner.configuration.maximumFrameAge).contains(Date().timeIntervalSince(latest.metadata.receivedAt)) else {
-                        self.cancel("inputContextChanged"); return
+                          (0...self.runner.configuration.maximumFrameAge).contains(Date().timeIntervalSince(self.latestFrameFreshAt ?? latest.metadata.receivedAt)) else {
+                        if self.runner.configuration.recoverFromStaleContext {
+                            self.runner.reobserve(now: ProcessInfo.processInfo.systemUptime); self.publish()
+                        } else { self.cancel("inputContextChanged") }
+                        return
                     }
                 }
                 let command = self.runner.resolve(decision, now: ProcessInfo.processInfo.systemUptime)
@@ -93,7 +122,7 @@ public final class CellUseRuntime {
                             guard self.runner.active, self.currentInputReady, let latest = self.latestFrame else { return false }
                             return latest.metadata.orientation == .portrait && latest.image.width == command.imageWidth &&
                                 latest.image.height == command.imageHeight &&
-                                (0...self.runner.configuration.maximumFrameAge).contains(Date().timeIntervalSince(latest.metadata.receivedAt))
+                                (0...self.runner.configuration.maximumFrameAge).contains(Date().timeIntervalSince(self.latestFrameFreshAt ?? latest.metadata.receivedAt))
                         }, send: { event in
                             try await self.session.command(Self.nativeCommand(event, width: command.imageWidth, height: command.imageHeight))
                         })
