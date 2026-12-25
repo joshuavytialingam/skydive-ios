@@ -5,6 +5,8 @@ workflows:
     instance_type: mac_mini_m2
     environment:
       xcode: 27.2
+      groups:
+      - muse
       vars:
         LANG: en_US.UTF-8
     triggering:
