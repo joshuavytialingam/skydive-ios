@@ -142,6 +142,7 @@ targets:
         SWIFT_OBJC_BRIDGING_HEADER: Examples/CellUseDemo/SkydiveBridge.h
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
         INFOPLIST_FILE: Config/Info.plist
+        CODE_SIGN_ENTITLEMENTS: Config/MuseDive.entitlements
         PRODUCT_BUNDLE_IDENTIFIER: $(PROBE_BUNDLE_ID)
         DEVELOPMENT_TEAM: $(PROBE_TEAM)
         CODE_SIGN_STYLE: Automatic
