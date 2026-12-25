@@ -222,7 +222,7 @@ func deliveryFailureOrTimeoutNeverRetries(timeout: Bool) throws {
     configuration.maximumFrameAge = 60; configuration.runTimeout = 900
     configuration.decisionTimeout = 150; configuration.frameTimeout = 30
     var (runner, frame) = ready(configuration: configuration)
-    let command = try #require(runner.resolve(reply(frame, .tap(x: 0.2, y: 0.6)), now: 4.8))
+    let proposedCommand = runner.resolve(reply(frame, .tap(x: 0.2, y: 0.6)), now: 4.8); let command = try #require(proposedCommand)
     runner.acknowledge(command: command.id, accepted: false, now: 4.9)
     #expect(runner.active && runner.snapshot.stopReason == nil)
     #expect(runner.snapshot.acceptedTapCount == 0)
