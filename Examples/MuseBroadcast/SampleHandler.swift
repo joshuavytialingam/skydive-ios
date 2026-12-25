@@ -1,4 +1,5 @@
 import CoreGraphics
+import CryptoKit
 import CoreMedia
 import Foundation
 import ImageIO
@@ -14,9 +15,15 @@ import UniformTypeIdentifiers
 /// and browser clicks queue actions that the host app's existing
 /// /observe loop executes. This extension never executes input.
 ///
-/// Config (relay URL + token) is read from the app-group defaults the
-/// host app writes; re-read periodically so a tunnel rotation picked up
-/// by the host mid-session reaches the extension without a restart.
+/// Config resolution, in order: broadcast setupInfo, app-group
+/// defaults (only if the signer preserved the group — AltLoad strips
+/// it, which is why frames never arrived), then fixed discovery:
+/// fetch the HMAC-signed current relay URL from a fixed Telegraph
+/// page (build-injected URL, see RelayDiscovery.swift; kvdb bucket
+/// stayed 403 pending email verification) and authenticate frames
+/// with the separate frame-only key. Tunnel rotation is picked up
+/// by re-fetching discovery every 5 s while unconfigured and on
+/// upload failure, no reinstall needed.
 ///
 /// Memory: broadcast extensions are jetsammed around ~50 MB. Frames are
 /// scaled with a plain CGContext (no CIContext/Metal), one upload in
@@ -49,16 +56,19 @@ final class SampleHandler: RPBroadcastSampleHandler, @unchecked Sendable {
     }()
 
     override func broadcastStarted(withSetupInfo setupInfo: [String: NSObject]?) {
-        loadConfig()
-        lock.lock()
-        let configured = relayURL != nil && !token.isEmpty
-        lock.unlock()
-        if !configured {
-            finishBroadcastWithError(NSError(
-                domain: "MuseDive", code: 1,
-                userInfo: [NSLocalizedDescriptionKey:
-                    "Open MuseDive and save the relay URL + token first, then start the broadcast again."]))
+        // setupInfo wins when present (setup-UI / programmatic start).
+        if let urlText = setupInfo?["muse.relayURL"] as? String,
+           let url = URL(string: urlText), url.scheme == "https" {
+            lock.lock()
+            relayURL = url
+            token = (setupInfo?["muse.relayToken"] as? String) ?? RelayDiscovery.frameKey
+            lock.unlock()
+        } else {
+            loadConfig()
         }
+        // Never finishBroadcastWithError for missing config: keep the
+        // broadcast alive and let discovery land within seconds;
+        // frames are dropped until configured.
     }
 
     override func broadcastPaused() {
@@ -106,14 +116,84 @@ final class SampleHandler: RPBroadcastSampleHandler, @unchecked Sendable {
     }
 
     private func loadConfig() {
-        let defaults = UserDefaults(suiteName: Self.groupID)
-        let urlText = defaults?.string(forKey: "muse.relayURL") ?? ""
-        let savedToken = defaults?.string(forKey: "muse.relayToken") ?? ""
         lock.lock()
-        relayURL = URL(string: urlText).flatMap { $0.scheme == "https" ? $0 : nil }
-        token = savedToken
         lastConfigAt = ProcessInfo.processInfo.systemUptime
+        let already = relayURL != nil && !token.isEmpty
         lock.unlock()
+        if already { return }
+        // App group (works only if signer preserved it).
+        let defaults = UserDefaults(suiteName: Self.groupID)
+        if let urlText = defaults?.string(forKey: "muse.relayURL"),
+           let url = URL(string: urlText), url.scheme == "https",
+           let saved = defaults?.string(forKey: "muse.relayToken"), !saved.isEmpty {
+            lock.lock(); relayURL = url; token = saved; lock.unlock()
+            return
+        }
+        fetchDiscovery()
+    }
+
+    /// GET fixed discovery URL (Telegraph getPage) — page text is
+    /// signed JSON written by the relay watchdog on tunnel rotation.
+    private func fetchDiscovery() {
+        guard !RelayDiscovery.discoveryURL.isEmpty,
+              !RelayDiscovery.frameKey.isEmpty,
+              let url = URL(string: RelayDiscovery.discoveryURL)
+        else { return }
+        var request = URLRequest(url: url)
+        request.timeoutInterval = 5
+        request.cachePolicy = .reloadIgnoringLocalCacheData
+        session.dataTask(with: request) { [weak self] data, _, _ in
+            guard let self, let data,
+                  let payload = Self.parseDiscovery(data),
+                  Self.verify(relayText: payload.relayText,
+                              ts: payload.ts, sig: payload.sig),
+                  let relay = URL(string: payload.relayText),
+                  relay.scheme == "https"
+            else { return }
+            self.lock.lock()
+            self.relayURL = relay
+            self.token = RelayDiscovery.frameKey
+            self.lock.unlock()
+        }.resume()
+    }
+
+    /// Telegraph: {"result":{"content":[{"children":["<signed JSON>"]}]}}
+    /// Also accepts the signed JSON directly (kvdb-style) as fallback.
+    private static func parseDiscovery(
+        _ data: Data
+    ) -> (relayText: String, ts: Int, sig: String)? {
+        guard let outer = try? JSONSerialization.jsonObject(with: data)
+                as? [String: Any] else { return nil }
+        var payload = outer
+        if outer["relayURL"] == nil,
+           let result = outer["result"] as? [String: Any],
+           let content = result["content"] as? [[String: Any]],
+           let children = content.first?["children"] as? [Any],
+           let text = children.first as? String,
+           let inner = try? JSONSerialization.jsonObject(
+               with: Data(text.utf8)) as? [String: Any] {
+            payload = inner
+        }
+        guard let relayText = payload["relayURL"] as? String,
+              let ts = payload["ts"] as? Int,
+              let sig = payload["sig"] as? String
+        else { return nil }
+        return (relayText, ts, sig)
+    }
+
+    private static func verify(relayText: String, ts: Int, sig: String) -> Bool {
+        var keyBytes: [UInt8] = []
+        var hex = RelayDiscovery.hmacKeyHex
+        while hex.count >= 2 {
+            guard let byte = UInt8(hex.prefix(2), radix: 16) else { return false }
+            keyBytes.append(byte); hex = String(hex.dropFirst(2))
+        }
+        guard !keyBytes.isEmpty else { return false }
+        let mac = HMAC<SHA256>.authenticationCode(
+            for: Data("\(relayText)|\(ts)".utf8),
+            using: SymmetricKey(data: keyBytes))
+        let expected = mac.map { String(format: "%02x", $0) }.joined()
+        return expected == sig.lowercased()
     }
 
     private func upload(_ jpeg: Data) {
@@ -131,7 +211,13 @@ final class SampleHandler: RPBroadcastSampleHandler, @unchecked Sendable {
         request.setValue("Bearer " + bearer, forHTTPHeaderField: "Authorization")
         request.setValue("image/jpeg", forHTTPHeaderField: "Content-Type")
         request.httpBody = jpeg
-        let current = session.dataTask(with: request) { [weak self] _, _, _ in
+        let current = session.dataTask(with: request) { [weak self] _, response, error in
+            if error != nil || (response as? HTTPURLResponse)?.statusCode != 200 {
+                // Stale tunnel URL: drop config, discovery refetch
+                // (throttled by the 5 s config check) finds the new one.
+                self?.lock.lock(); self?.relayURL = nil; self?.token = ""
+                self?.lock.unlock()
+            }
             guard let self else { return }
             self.lock.lock()
             let next = self.pendingJPEG
