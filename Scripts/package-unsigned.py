@@ -5,7 +5,7 @@ import zipfile
 from pathlib import Path
 
 root = Path(__file__).resolve().parents[1]
-app = root / ".build/DerivedData/Build/Products/Debug-iphoneos/CellUseDemo.app"
+app = root / ".build/DerivedData/Build/Products/Release-iphoneos/CellUseDemo.app"
 if not app.is_dir() or not (app / "CellUseDemo").is_file():
     raise SystemExit("Compiled CellUseDemo.app not found; run the macOS build first.")
 # DeviceHub used dlopen, so checking only linked frameworks misses regressions.

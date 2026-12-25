@@ -19,6 +19,14 @@ rustup target add --toolchain "$RUSTUP_TOOLCHAIN" aarch64-apple-ios aarch64-appl
 bash Scripts/build-glide-pairing.sh
 # Inject fixed relay-discovery config (secrets live in CI env vars,
 # never in git; placeholder in repo is empty).
+# Fail closed: a build without discovery injection ships a dead
+# broadcast extension silently. All three vars are required.
+for var in MUSE_DISCOVERY_URL MUSE_DISCOVERY_HMAC_HEX MUSE_FRAME_KEY; do
+  if [[ -z "${!var:-}" ]]; then
+    echo "Missing required env var: $var (broadcast discovery)" >&2
+    exit 1
+  fi
+done
 if [[ -n "${MUSE_DISCOVERY_URL:-}" ]]; then
   python3 - <<'PYEOF'
 import os, pathlib
@@ -35,9 +43,10 @@ xcodebuild -resolvePackageDependencies -project CellUseDemo.xcodeproj -scheme Ce
 # This compiles the actual device target without importing any signing credentials.
 xcodebuild -project CellUseDemo.xcodeproj -scheme CellUseDemo \
   -skipMacroValidation \
-  -configuration Debug -destination 'generic/platform=iOS' \
-  -derivedDataPath .build/DerivedData CODE_SIGNING_ALLOWED=NO build
-echo 'Unsigned device app: .build/DerivedData/Build/Products/Debug-iphoneos/CellUseDemo.app'
+  -configuration Release -destination 'generic/platform=iOS' \
+  -derivedDataPath .build/DerivedData CODE_SIGNING_ALLOWED=NO \
+  ENABLE_DEBUG_DYLIB=NO build
+echo 'Unsigned device app: .build/DerivedData/Build/Products/Release-iphoneos/CellUseDemo.app'
 python3 Scripts/package-unsigned.py
 echo 'For installation, open CellUseDemo.xcodeproj and select your signing team and connected iPhone.'
 # Run integration tests after packaging so a failed host-only diagnostic can be
