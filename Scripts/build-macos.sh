@@ -17,6 +17,19 @@ export RUSTUP_TOOLCHAIN=1.95.0
 rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal
 rustup target add --toolchain "$RUSTUP_TOOLCHAIN" aarch64-apple-ios aarch64-apple-ios-sim
 bash Scripts/build-glide-pairing.sh
+# Inject fixed relay-discovery config (secrets live in CI env vars,
+# never in git; placeholder in repo is empty).
+if [[ -n "${MUSE_DISCOVERY_URL:-}" ]]; then
+  python3 - <<'PYEOF'
+import os, pathlib
+pathlib.Path("Examples/MuseBroadcast/RelayDiscovery.swift").write_text(f'''enum RelayDiscovery {{
+    static let discoveryURL = "{os.environ["MUSE_DISCOVERY_URL"]}"
+    static let hmacKeyHex = "{os.environ["MUSE_DISCOVERY_HMAC_HEX"]}"
+    static let frameKey = "{os.environ["MUSE_FRAME_KEY"]}"
+}}
+''')
+PYEOF
+fi
 xcodegen generate --spec project.yml
 xcodebuild -resolvePackageDependencies -project CellUseDemo.xcodeproj -scheme CellUseDemo
 # This compiles the actual device target without importing any signing credentials.
