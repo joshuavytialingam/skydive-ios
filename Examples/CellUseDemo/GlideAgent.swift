@@ -252,13 +252,40 @@ actor MuseAgent: PhoneAgent {
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
         request.httpBody = try JSONSerialization.data(withJSONObject: body)
         do {
-            let (data, response) = try await URLSession.shared.data(for: request)
-            try Task.checkCancellation()
-            guard let status = (response as? HTTPURLResponse)?.statusCode,
-                  status == 200 else {
+            // Retry transient failures with the SAME observation_id: relay
+            // observe is idempotent (returns the cached decision), so a
+            // tunnel drop / relay restart must not kill the whole run.
+            // Previously any single HTTP/network error threw agentFailed
+            // and no follow-up screenshot was ever sent.
+            var data = Data()
+            var status = 0
+            var lastError: Error?
+            for attempt in 0..<6 {
+                if attempt > 0 {
+                    try await Task.sleep(for: .seconds(min(15, Double(1 << attempt))))
+                    await update("Muse relay retry \(attempt)/5…")
+                }
+                do {
+                    let (d, response) = try await URLSession.shared.data(for: request)
+                    try Task.checkCancellation()
+                    status = (response as? HTTPURLResponse)?.statusCode ?? 0
+                    data = d
+                    if status == 200 { break }
+                    if status == 400 || status == 401 || status == 403 {
+                        throw GlideAgent.Failure.http(status)
+                    }
+                    lastError = GlideAgent.Failure.http(status)
+                } catch let error as GlideAgent.Failure {
+                    throw error
+                } catch is CancellationError {
+                    throw CancellationError()
+                } catch {
+                    lastError = error
+                }
+            }
+            guard status == 200 else {
                 await update("Muse relay error. Check relay URL and token.")
-                throw GlideAgent.Failure.http(
-                    (response as? HTTPURLResponse)?.statusCode ?? 0)
+                throw lastError ?? GlideAgent.Failure.http(status)
             }
             let reply = try JSONDecoder().decode(GlideAgent.Reply.self, from: data)
             let action: PhoneAction
