@@ -85,6 +85,7 @@ struct GlidePanel: View {
     @AppStorage("muse.pendingApp") private var pendingApp = ""
     @State private var relayToken = RelayTokenVault.read()
     @State private var showConfig = false
+    @StateObject private var screenShare = ScreenShareHost()
     @FocusState private var editing: Bool
     @Environment(\.openURL) private var openURL
 
@@ -154,16 +155,38 @@ struct GlidePanel: View {
                     Text("Saved on this phone — paste once. Or tap the musedive:// config link Muse sends to fill both automatically.")
                         .font(.footnote).foregroundStyle(.secondary)
                 }
+                VStack(alignment: .leading, spacing: 6) {
+                    HStack(spacing: 10) {
+                        Button {
+                            screenShare.configure(
+                                relayURL: URL(string: relayURLText.trimmingCharacters(in: .whitespaces)),
+                                token: relayToken.trimmingCharacters(in: .whitespacesAndNewlines))
+                            if screenShare.isLive {
+                                screenShare.stop()
+                            } else {
+                                screenShare.presentPicker()
+                            }
+                        } label: {
+                            Label(screenShare.isLive ? "Stop live screen share"
+                                                     : "Start live screen share",
+                                  systemImage: "dot.radiowaves.left.and.right")
+                        }
+                        .buttonStyle(.borderedProminent)
+                        .disabled(!configured)
+                    }
+                    Text(screenShare.status)
+                        .font(.footnote).foregroundStyle(.secondary)
+                    Text("Tap Start, choose Entire Screen in the system picker — then Start task below. Frames stream live to Muse; no broadcast extension needed.")
+                        .font(.footnote).foregroundStyle(.secondary)
+                }
                 HStack(spacing: 10) {
                     BroadcastPicker().frame(width: 44, height: 44)
                     VStack(alignment: .leading, spacing: 2) {
-                        Text("ReplayKit live stream").bold()
-                        Text("Tap the broadcast icon, choose MuseDive, Start Broadcast — then Start task below. Real live frames to Muse's page; stop broadcast from the red indicator.")
+                        Text("Broadcast fallback").bold()
+                        Text("Only if live screen share above fails: tap the broadcast icon, choose MuseDive (not Screen Recording), Start Broadcast.")
                             .font(.footnote).foregroundStyle(.secondary)
                     }
                 }
-                Text("Broadcast finds the relay automatically — no app group needed.")
-                    .font(.footnote).foregroundStyle(.secondary)
                 Text("Each step sends your command and a screenshot to your Muse relay. Use only non-sensitive screens; Muse will not send, buy, delete or enter passwords. Taps can miss.")
             } else {
                 Text("Dictate Scroll up or down, Tap followed by a unique visible label, or Type followed by text. MuseDive keeps screen images on this phone in Local mode.")
